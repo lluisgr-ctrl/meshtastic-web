@@ -63,6 +63,7 @@ class Panel {
     this.q(".btnUsb").onclick = () => this.connect("usb");
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => this.disconnect();
+    this.q(".btnReconn").onclick = () => this.reconnectNow();
     this.q(".btnClose").onclick = () => closePanel(this);
     this.qa(".tabs button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
     this.q(".sendBtn").onclick = () => this.send();
@@ -129,9 +130,14 @@ class Panel {
         transport = await TransportWebBluetooth.createFromDevice(this.bleDev);
         fixBle(transport, (m) => this.addLog(m));
         this.retries = 0;
+        this.last = { kind, dev: this.bleDev };
       }
-      else if (kind === "usb") transport = await TransportWebSerial.create(Number(this.q(".baud").value) || 115200);
-      else transport = new DemoTransport();
+      else if (kind === "usb") {
+        const port = await navigator.serial.requestPort();
+        transport = await TransportWebSerial.createFromPort(port, Number(this.q(".baud").value) || 115200);
+        this.last = { kind, port };
+      }
+      else { transport = new DemoTransport(); this.last = { kind }; }
       this.attach(transport, kind);
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
@@ -243,6 +249,25 @@ class Panel {
     try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
     s.device = null; s.transport = null; s.status = 2;
     this.renderAll();
+  }
+
+  // Botón Reconectar: vuelve a conectar la misma radio (sin elegirla otra vez).
+  async reconnectNow() {
+    const L = this.last;
+    if (!L) return this.toast("Primero conecta una radio");
+    this.addLog("Reconectando…");
+    if (this.state.device) { await this.disconnect(); await new Promise((r) => setTimeout(r, 1200)); }
+    try {
+      let t;
+      if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
+      else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
+      else t = new DemoTransport();
+      this.attach(t, L.kind);
+      this.toast("Reconectando con la misma radio…");
+    } catch (e) {
+      this.toast("No se pudo reconectar: " + (e?.message || e));
+      this.addLog("Error al reconectar: " + (e?.message || e));
+    }
   }
 
   // Bluetooth: si se corta solo (pantalla apagada, app en segundo plano, distancia…), reintenta
@@ -413,6 +438,7 @@ class Panel {
     st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
+    this.q(".btnReconn").hidden = !this.last;
     this.q(".pname").textContent = s.myNum ? this.nodeName(s.myNum) : "Radio sin conectar";
     this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
     this.q(".btnClose").hidden = app.panels.length < 2;
