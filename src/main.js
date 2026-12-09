@@ -263,6 +263,12 @@ class Panel {
       this.addLog(`Traceroute a ${this.nodeName(p.from)}: yo → ${[...hops, this.nodeName(p.from)].join(" → ")}`);
       this.toast("Traceroute recibido (ver pestaña Radio)");
     });
+    // Quién confirmó cada paquete: el destino (respuesta real) o mi radio (solo lo oyó repetir a un vecino).
+    s.ackFrom = new Map();
+    ev.onMeshPacket.subscribe((p) => {
+      const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
+      if (dec?.portnum === 5 && dec.requestId) { s.ackFrom.set(dec.requestId, p.from); if (s.ackFrom.size > 200) s.ackFrom.delete(s.ackFrom.keys().next().value); }
+    });
     ev.onRoutingPacket.subscribe((p) => {
       const v = p.data.variant;
       if (v?.case === "errorReason" && v.value !== 0) this.addLog(`Error de ruta ${Protobuf.Mesh.Routing_Error[v.value] || v.value}`);
@@ -774,15 +780,29 @@ class Panel {
     n.ping = { pending: true };
     this.renderSoon();
     const t0 = performance.now();
+    // Se manda mi ficha de usuario (NODEINFO) con confirmación: es un puerto básico que todos los repetidores
+    // reenvían (también los que solo repiten lo "básico"), no usa cifrado PKI (que falla si el otro no tiene
+    // mi clave) y no aparece como mensaje en el otro nodo. Sin mi ficha, se usa un paquete privado.
+    const P = Protobuf;
+    const user = s.myUser || (() => { const me = s.nodes.get(s.myNum); return me?.longName ? create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName, shortName: me.shortName || "", hwModel: me.hwModel || 0 }) : null; })();
+    const [bytes, port] = user ? [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP] : [new TextEncoder().encode("ping"), P.Portnums.PortNum.PRIVATE_APP];
     try {
-      await s.device.sendPacket(new TextEncoder().encode("ping"), Protobuf.Portnums.PortNum.PRIVATE_APP, n.num, 0, true, false);
+      const id = await s.device.sendPacket(bytes, port, n.num, 0, true, false);
       const ms = performance.now() - t0;
-      n.ping = { ok: true, ms, t: Date.now() };
-      this.toast(`${this.nodeName(n.num)} responde: ${fmtMs(ms)}`);
-      this.addLog(`Ping a ${this.nodeName(n.num)}: respuesta en ${fmtMs(ms)}`);
+      const by = s.ackFrom?.get(id);
+      if (by !== undefined && by !== n.num) {
+        // Solo lo confirmó un repetidor (o mi radio al oír que lo repetían): no prueba que el destino lo recibiera.
+        n.ping = { ok: false, relay: true, ms, t: Date.now() };
+        this.toast(`${this.nodeName(n.num)}: salió a la malla, pero sin respuesta del destino`);
+        this.addLog(`Ping a ${this.nodeName(n.num)}: lo repitió ${by === s.myNum ? "un vecino" : this.nodeName(by)}, sin confirmación del destino (${fmtMs(ms)})`);
+      } else {
+        n.ping = { ok: true, ms, t: Date.now() };
+        this.toast(`${this.nodeName(n.num)} responde: ${fmtMs(ms)}`);
+        this.addLog(`Ping a ${this.nodeName(n.num)}: respuesta en ${fmtMs(ms)}`);
+      }
     } catch (e) {
       n.ping = { ok: false, t: Date.now() };
-      const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado" }[Protobuf.Mesh.Routing_Error[e?.error]] || Protobuf.Mesh.Routing_Error[e?.error] || (e?.id ? "tiempo agotado" : e?.message) || "sin respuesta";
+      const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", NO_RESPONSE: "sin respuesta", TOO_LARGE: "paquete grande", DUTY_CYCLE_LIMIT: "límite de emisión" }[P.Mesh.Routing_Error[e?.error]] || P.Mesh.Routing_Error[e?.error] || (e?.id ? "tiempo agotado" : e?.message) || "sin respuesta";
       this.toast(`${this.nodeName(n.num)} no responde (${why})`);
       this.addLog(`Ping a ${this.nodeName(n.num)}: sin respuesta (${why})`);
     }
@@ -876,7 +896,7 @@ function fmtMs(ms) { return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toF
 // ¿Se le puede llegar ahora? Según cuándo se le oyó por última vez y el último ping.
 function reach(n) {
   const now = Date.now(), heard = n.lastHeard || 0, p = n.ping && !n.ping.pending ? n.ping : null;
-  if (p && !p.ok && p.t > heard) return { cls: "no", label: "🔴 No responde", title: "El último ping no tuvo respuesta" };
+  if (p && !p.ok && !p.relay && p.t > heard) return { cls: "no", label: "🔴 No responde", title: "El último ping no tuvo respuesta" };
   if ((p?.ok && now - p.t < 15 * 60e3) || now - heard < 15 * 60e3) return { cls: "ok", label: "🟢 Accesible", title: "Oído o con ping correcto en los últimos 15 min" };
   if (now - heard < 2 * 3600e3) return { cls: "maybe", label: "🟡 Dudoso", title: "Oído en las últimas 2 h; haz ping para comprobarlo" };
   return { cls: "no", label: "🔴 No accesible", title: heard ? "No se le oye desde hace más de 2 h" : "Nunca se le ha oído" };
@@ -885,6 +905,7 @@ function reach(n) {
 function pingHtml(p) {
   if (p.pending) return `<div class="pingline wait">⏱ haciendo ping…</div>`;
   const when = new Date(p.t).toLocaleString();
+  if (p.relay) return `<div class="pingline wait" title="Último ping: ${when}. Un repetidor lo reenvió, pero el destino no confirmó">⏱ Ping <b>solo repetidor</b> · ${ago(p.t)}</div>`;
   return p.ok ? `<div class="pingline ok" title="Último ping: ${when}">⏱ Ping <b>${fmtMs(p.ms)}</b> · ${ago(p.t)}</div>`
     : `<div class="pingline bad" title="Último ping: ${when}">⏱ Ping <b>sin resp.</b> · ${ago(p.t)}</div>`;
 }

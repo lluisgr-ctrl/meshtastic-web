@@ -88,7 +88,7 @@ export class DemoTransport {
     const unreachable = p.to === 0x0abc0001; // "Nodo Viejo Sur" nunca responde (MAX_RETRANSMIT)
     const routing = toBinary(M.RoutingSchema, create(M.RoutingSchema, { variant: { case: "errorReason", value: unreachable ? M.Routing_Error.MAX_RETRANSMIT : 0 } }));
     this._emit({ payloadVariant: { case: "packet", value: {
-      from: p.to === BROADCAST || unreachable ? this.myNum : p.to, to: this.myNum, id: rand(), channel: p.channel,
+      from: p.to === BROADCAST || unreachable || localStorage.getItem("mesh.demoRelay") ? this.myNum : p.to, to: this.myNum, id: rand(), channel: p.channel,
       payloadVariant: { case: "decoded", value: { portnum: 5, payload: routing, requestId: p.id } },
     } } });
   }
