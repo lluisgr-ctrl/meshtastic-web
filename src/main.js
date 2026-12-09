@@ -8,7 +8,7 @@ import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 
 const BROADCAST = 0xffffffff;
-const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Conectado", 6: "Leyendo configuración…", 7: "Listo" };
+const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
 const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
 const COLORS = ["#22c55e", "#f97316", "#a855f7", "#06b6d4"];
 const MAX_PANELS = 4;
@@ -89,11 +89,11 @@ class Panel {
     Adv.bindMaintenance(this);
   }
 
-  // Se puede usar la radio aunque no haya terminado de cargar todo (algunas por Bluetooth tardan
-  // mucho o no mandan el "fin de configuración"): basta con estar conectada y saber quién es.
+  // Solo se puede enviar cuando la radio ha terminado de cargar ("Listo"): antes, la conexión
+  // puede no ser real todavía.
   ready() {
     const s = this.state;
-    return !!s.device && (s.status === 7 || (s.status >= 5 && !!s.myNum));
+    return !!s.device && s.status === 7;
   }
 
   // ¿Es la radio que estás usando? Con varias, solo la última que has tocado (o la visible en el móvil).
@@ -409,7 +409,7 @@ class Panel {
   renderAll() {
     const s = this.state;
     const st = this.q(".status");
-    st.textContent = STATUS[s.status] || "—";
+    st.textContent = (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
     st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
