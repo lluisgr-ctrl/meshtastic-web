@@ -96,7 +96,12 @@ class Panel {
     if (this.state.device) await this.disconnect();
     try {
       let transport;
-      if (kind === "ble") transport = await TransportWebBluetooth.create();
+      if (kind === "ble") {
+        this.bleDev = await navigator.bluetooth.requestDevice({ filters: [{ services: [TransportWebBluetooth.ServiceUuid] }] });
+        transport = await TransportWebBluetooth.createFromDevice(this.bleDev);
+        fixBle(transport, (m) => this.addLog(m));
+        this.retries = 0;
+      }
       else if (kind === "usb") transport = await TransportWebSerial.create(Number(this.q(".baud").value) || 115200);
       else transport = new DemoTransport();
       this.attach(transport, kind);
@@ -119,8 +124,10 @@ class Panel {
       if (this.state !== s) return;
       s.status = st;
       this.addLog("Estado: " + (STATUS[st] || st));
-      if (st === 2) { s.device = null; s.transport = null; }
+      if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); }
       if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
+      if (st === 7 && kind === "ble") { d.setHeartbeatInterval(60 * 1000); this.retries = 0; }
+      updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
       if (st === 7) Rem.rememberMyRadio(this);
@@ -192,11 +199,36 @@ class Panel {
   }
 
   async disconnect() {
+    this.bleDev = null; // desconexión pedida por el usuario: no reconectar
+    clearTimeout(this.reconnTimer);
     const s = this.state;
     if (!s.device) return;
     try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
     s.device = null; s.transport = null; s.status = 2;
     this.renderAll();
+  }
+
+  // Bluetooth: si se corta solo (pantalla apagada, app en segundo plano, distancia…), reintenta
+  // con la misma radio, sin volver a pedirla en el selector.
+  scheduleReconnect() {
+    clearTimeout(this.reconnTimer);
+    if (!this.bleDev) return;
+    if (document.hidden) { this.addLog("Bluetooth cortado; se reconectará al volver a la app"); return; }
+    const n = (this.retries = (this.retries || 0) + 1);
+    if (n > 6) { this.addLog("Bluetooth: no se pudo reconectar. Pulsa Bluetooth para conectar de nuevo."); this.toast("No se pudo reconectar por Bluetooth"); return; }
+    const wait = Math.min(2000 * n, 10000);
+    this.addLog(`Bluetooth cortado. Reintento ${n} en ${wait / 1000} s…`);
+    this.reconnTimer = setTimeout(() => this.reconnect(), wait);
+  }
+
+  async reconnect() {
+    if (!this.bleDev || this.state.device) return;
+    try {
+      const t = await TransportWebBluetooth.createFromDevice(this.bleDev);
+      fixBle(t, (m) => this.addLog(m));
+      this.attach(t, "ble");
+      this.toast("Bluetooth reconectado");
+    } catch (e) { this.addLog("Reintento fallido: " + (e?.message || e)); this.scheduleReconnect(); }
   }
 
   // ---------- Nodos ----------
@@ -749,3 +781,41 @@ function rememberName(num, u) {
   clearTimeout(namesTimer);
   namesTimer = setTimeout(() => { try { localStorage.setItem("mesh.names", JSON.stringify(NAMES)); } catch {} }, 2000);
 }
+
+// Android solo admite UNA operación Bluetooth (GATT) a la vez: si se lee y se escribe a la vez falla
+// y la librería lo trata como desconexión. Aquí se ponen en fila. También se evita perder un aviso
+// de "hay datos nuevos" que llegue mientras ya se está leyendo.
+function fixBle(t, log) {
+  const st0 = t.emitStatus.bind(t);
+  t.emitStatus = (next, reason) => {
+    if (next === 2 && reason && reason !== "user") log("Bluetooth desconectado: " + ({ "gatt-disconnected": "la radio o el móvil cortaron la conexión", "notify-failed": "no se pudieron activar los avisos", "write-error": "fallo al escribir", "read-error": "fallo al leer" }[reason] || reason));
+    st0(next, reason);
+  };
+  let chain = Promise.resolve();
+  const serial = (fn) => (chain = chain.then(fn, fn));
+  const rd = t.fromRadioCharacteristic, wr = t.toRadioCharacteristic;
+  const read0 = rd.readValue.bind(rd), write0 = wr.writeValue.bind(wr);
+  rd.readValue = () => serial(() => read0());
+  wr.writeValue = (v) => serial(() => write0(v));
+  const orig = t.readFromRadio.bind(t);
+  let again = false;
+  t.readFromRadio = async function () {
+    if (this.reading) { again = true; return; }
+    do { again = false; try { await orig(); } catch (e) { log("Bluetooth: error leyendo (" + (e?.message || e) + ")"); return; } } while (again);
+  };
+}
+
+// Mantener la pantalla encendida mientras haya una radio por Bluetooth (Android corta el Bluetooth
+// de las webs al apagarse la pantalla). Se suelta al desconectar.
+let wakeLock = null;
+async function updateWakeLock() {
+  const want = app.panels.some((p) => p.state.kind === "ble" && p.state.device) && !document.hidden;
+  try {
+    if (want && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  updateWakeLock();
+  if (!document.hidden) for (const p of app.panels) if (p.bleDev && !p.state.device) { p.retries = 0; p.reconnect(); }
+});
