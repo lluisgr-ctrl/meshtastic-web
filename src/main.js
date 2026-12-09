@@ -476,7 +476,7 @@ class Panel {
       card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
         <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small>${n.lastHeard ? "visto " + ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
         <div class="linkq">${hop}${sigHtml}</div>
-        <div class="ndet">${hexId(n.num)}${hw ? " · " + esc(hw) : ""}
+        <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut">${hexId(n.num)}</span>
         ${n.lat ? `<br>📍 <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : ""}</div></div>`;
       card.querySelector(".star").onclick = () => this.toggleFav(n);
       const actions = document.createElement("div");
@@ -587,7 +587,34 @@ class Panel {
 }
 
 // ---------- Funciones comunes ----------
-function userFields(u) { return { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id }; }
+function userFields(u) { return { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; }
+// Rol del nodo: texto corto, explicación y clase de color.
+const ROLES = {
+  CLIENT: ["Cliente", "Uso normal: envía, recibe y repite mensajes", ""],
+  CLIENT_MUTE: ["Cliente mudo", "No repite mensajes de otros", "rmute"],
+  CLIENT_HIDDEN: ["Oculto", "Apenas emite; casi invisible en la malla", "rmute"],
+  CLIENT_BASE: ["Base", "Cliente fijo que repite para sus favoritos", "rrouter"],
+  TRACKER: ["Localizador", "Prioriza enviar su posición", "rtrack"],
+  LOST_AND_FOUND: ["Perdido", "Envía su posición para encontrarlo", "rtrack"],
+  TAK: ["TAK", "Optimizado para ATAK", "rtrack"],
+  TAK_TRACKER: ["TAK localizador", "ATAK + envío de posición", "rtrack"],
+  SENSOR: ["Sensor", "Prioriza enviar telemetría", "rsensor"],
+  ROUTER: ["Router", "Repetidor fijo: siempre repite", "rrouter"],
+  ROUTER_CLIENT: ["Router+cliente", "Repetidor que también se usa como cliente", "rrouter"],
+  ROUTER_LATE: ["Router tardío", "Repite solo si nadie más lo ha hecho", "rrouter"],
+  REPEATER: ["Repetidor", "Solo repite, no aparece en la lista", "rrouter"],
+};
+function prettyHw(h) {
+  const special = { TBEAM: "T-Beam", TBEAM_V0P7: "T-Beam 0.7", T_DECK: "T-Deck", T_ECHO: "T-Echo", T_WATCH_S3: "T-Watch S3", TLORA_V2: "T-LoRa V2", TLORA_V1: "T-LoRa V1", TLORA_T3_S3: "T3-S3", LILYGO_TBEAM_S3_CORE: "T-Beam S3", WIO_WM1110: "Wio Tracker WM1110", TRACKER_T1000_E: "SenseCAP T1000-E", PRIVATE_HW: "DIY / privado", UNSET: "sin definir" };
+  if (special[h]) return special[h];
+  return h.split("_").map((w) => (/\d/.test(w) && w.length > 3 ? w : w[0] + w.slice(1).toLowerCase())).join(" ").replace(/^M5stack/, "M5Stack").replace(/^Heltec /, "Heltec ");
+}
+function roleHtml(r) {
+  const name = Protobuf.Config.Config_DeviceConfig_Role[r] || { 12: "CLIENT_BASE" }[r];
+  if (!name) return "";
+  const [t, d, c] = ROLES[name] || [name, "", ""];
+  return `<span class="role ${c}" title="Rol: ${esc(d || name)}">${esc(t)}</span>`;
+}
 function posFields(p) {
   if (!p.latitudeI && !p.longitudeI) return {};
   return { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7, alt: p.altitude };

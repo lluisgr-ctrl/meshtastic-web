@@ -7,9 +7,9 @@ const M = Protobuf.Mesh;
 const BROADCAST = 0xffffffff;
 let demoCount = 0;
 const FAKE_NODES = [
-  { num: 0x0badc0de, longName: "Base Montaña", shortName: "BASE", hw: 9, lat: 40.4168, lon: -3.7038, bat: 87, snr: 6.5, hops: 0 },
-  { num: 0x12345678, longName: "Coche Luis", shortName: "COCH", hw: 43, lat: 40.43, lon: -3.69, bat: 54, snr: -3.25, hops: 1 },
-  { num: 0x0f00ba12, longName: "Repetidor Norte", shortName: "RPN", hw: 4, lat: 40.5, lon: -3.65, bat: 101, snr: -9, hops: 2 },
+  { num: 0x0badc0de, longName: "Base Montaña", shortName: "BASE", hw: 9, lat: 40.4168, lon: -3.7038, bat: 87, snr: 6.5, hops: 0, role: 11 },
+  { num: 0x12345678, longName: "Coche Luis", shortName: "COCH", hw: 43, lat: 40.43, lon: -3.69, bat: 54, snr: -3.25, hops: 1, role: 0 },
+  { num: 0x0f00ba12, longName: "Repetidor Norte", shortName: "RPN", hw: 4, lat: 40.5, lon: -3.65, bat: 101, snr: -9, hops: 2, role: 2 },
 ];
 const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍"];
 
@@ -53,7 +53,7 @@ export class DemoTransport {
     for (const n of [me, ...FAKE_NODES]) {
       this._emit({ payloadVariant: { case: "nodeInfo", value: {
         num: n.num,
-        user: { id: "!" + n.num.toString(16).padStart(8, "0"), longName: n.longName, shortName: n.shortName, hwModel: n.hw },
+        user: { id: "!" + n.num.toString(16).padStart(8, "0"), longName: n.longName, shortName: n.shortName, hwModel: n.hw, role: n.role || 0 },
         position: { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7) },
         deviceMetrics: { batteryLevel: n.bat },
         snr: n.snr, hopsAway: n.hops, isFavorite: n.num === 0x0badc0de,
