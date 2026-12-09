@@ -86,10 +86,10 @@ class Panel {
       const s = this.state, label = this.convList().find((c) => c.key === s.current)?.label || "esta conversación";
       if (!s.convs[s.current]?.length) return this.toast("No hay mensajes que borrar");
       if (!confirm(`¿Borrar los mensajes de ${label}? Solo se borran en esta app, no en la radio ni en los demás.`)) return;
-      delete s.convs[s.current]; delete s.unread[s.current];
-      saveMessages(this); this.renderAll(); this.toast("Conversación limpiada");
+      s.convs[s.current] = []; delete s.unread[s.current]; // la conversación se queda en la lista, vacía
+      saveMessages(this); this.renderAll(); this.toast("Conversación vaciada");
     };
-    this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { this.state.convs = {}; saveMessages(this); this.renderAll(); } };
+    this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { for (const k of Object.keys(this.state.convs)) this.state.convs[k] = []; saveMessages(this); this.renderAll(); } };
     this.q(".btnQr").onclick = () => openQrImport(this);
     this.q(".btnImport").onclick = () => this.q(".importFile").click();
     this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
