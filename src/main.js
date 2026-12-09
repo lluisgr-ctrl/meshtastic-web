@@ -274,7 +274,10 @@ class Panel {
     ev.onChannelPacket.subscribe((c) => {
       if (s.suppressAdmin) return;
       if (c.role === 0) s.channels.delete(c.index);
-      else s.channels.set(c.index, { index: c.index, role: c.role, name: c.settings?.name || (c.index === 0 ? "General" : "Canal " + c.index) });
+      else {
+        s.channels.set(c.index, { index: c.index, role: c.role, name: c.settings?.name || (c.index === 0 ? "General" : "Canal " + c.index) });
+        if (s.myNum && c.settings?.name) try { const k = "mesh.chnames." + s.myNum, o = JSON.parse(localStorage.getItem(k)) || {}; if (o[c.index] !== c.settings.name) { o[c.index] = c.settings.name; localStorage.setItem(k, JSON.stringify(o)); } } catch {}
+      }
       this.renderSoon();
     });
     ev.onDeviceMetadataPacket.subscribe((m) => { if (m.from === s.myNum) s.firmware = m.data.firmwareVersion; if (m.from && m.from !== s.myNum) this.addLog(`Metadatos de ${this.nodeName(m.from)}: firmware ${m.data.firmwareVersion}`); this.renderSoon(); });
@@ -635,6 +638,11 @@ class Panel {
     const chans = [...s.channels.values()].sort((a, b) => a.index - b.index);
     if (!chans.length) chans.push({ index: 0, name: "General" });
     for (const c of chans) items.push({ key: "ch:" + c.index, label: "# " + c.name });
+    // Canal con mensajes (o sin leer) que la radio no ha listado (carga incompleta, canal cambiado…):
+    // se muestra igualmente, con el último nombre conocido, para poder leerlo.
+    let known = {}; try { known = JSON.parse(localStorage.getItem("mesh.chnames." + s.myNum)) || {}; } catch {}
+    const extra = new Set([...Object.keys(s.convs), ...Object.keys(s.unread), s.current].filter((k) => k?.startsWith("ch:") && (s.convs[k]?.length || s.unread[k] || k === s.current)));
+    for (const k of extra) if (!items.some((it) => it.key === k)) { const i = k.slice(3); items.push({ key: k, label: "# " + (known[i] || "Canal " + i), title: "Canal " + i + " (la radio no lo ha listado)" }); }
     const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
     if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
     for (const k of dmKeys) { const num = Number(k.slice(3)); items.push({ key: k, label: "@ " + this.shortName(num), title: "Privado con " + this.longName(num) }); }
