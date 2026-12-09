@@ -786,7 +786,7 @@ class Panel {
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
       card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
-        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
+        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">🐇 ${n.hops}</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
         <div class="ebtns"><button class="msgbtn">💬 Mensaje</button><button class="etestbtn">📶 Probar</button></div>`;
       card.querySelector(".estar").onclick = () => this.toggleFav(n);
       card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
