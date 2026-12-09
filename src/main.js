@@ -3,7 +3,7 @@ import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
 import { DemoTransport } from "./demo-transport.js";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 
@@ -201,7 +201,13 @@ class Panel {
     ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
       s.myNum = m.myNodeNum; loadMessages(this);
-      try { for (const [num, p] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) this.getNode(Number(num)).ping = p; } catch {}
+      try {
+        for (const [num, r] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) {
+          const node = this.getNode(Number(num));
+          if (r && "t" in r) node.ping = r; // formato antiguo: solo ping
+          else if (r) { if (r.ping) node.ping = r.ping; if (r.trace) node.trace = r.trace; if (r.pos) node.posq = r.pos; }
+        }
+      } catch {}
       this.renderSoon();
     });
     ev.onNodeInfoPacket.subscribe((n) => {
@@ -263,11 +269,14 @@ class Panel {
       this.addLog(`Traceroute a ${this.nodeName(p.from)}: yo → ${[...hops, this.nodeName(p.from)].join(" → ")}`);
       this.toast("Traceroute recibido (ver pestaña Radio)");
     });
-    // Quién confirmó cada paquete: el destino (respuesta real) o mi radio (solo lo oyó repetir a un vecino).
-    s.ackFrom = new Map();
+    // Respuestas a ping / traceroute / posición: se buscan por el id del paquete enviado (requestId),
+    // y para el ping vale también cualquier paquete que llegue del destino después de enviarlo.
+    s.probes = new Map();
     ev.onMeshPacket.subscribe((p) => {
       const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
-      if (dec?.portnum === 5 && dec.requestId) { s.ackFrom.set(dec.requestId, p.from); if (s.ackFrom.size > 200) s.ackFrom.delete(s.ackFrom.keys().next().value); }
+      const pr = dec?.requestId && s.probes.get(dec.requestId);
+      if (pr) return this.probeAnswer(pr, p, dec);
+      for (const q of s.probes.values()) if (q.kind === "ping" && q.to === p.from && p.from !== s.myNum) { this.probeAnswer(q, p, dec, true); break; }
     });
     ev.onRoutingPacket.subscribe((p) => {
       const v = p.data.variant;
@@ -672,11 +681,11 @@ class Panel {
       const msgBtn = btn("💬 Mensaje", () => this.openConv("dm:" + n.num));
       msgBtn.className = "msgbtn";
       actions.append(msgBtn);
-      sub.append(tbtn("Ping", "Comprobar si responde y cuánto tarda (no se ve como mensaje)", () => this.ping(n)));
-      sub.append(tbtn("Traceroute", "Ver por qué nodos pasa la señal", () => this.devCall(() => s.device.traceRoute(n.num), "Traceroute enviado")));
-      sub.append(tbtn("Posición", "Pedir su posición", () => this.devCall(() => s.device.requestPosition(n.num), "Petición de posición enviada")));
+      sub.append(tbtn("Ping", "Comprobar si responde y cuánto tarda (no se ve como mensaje)", () => this.probe(n, "ping")));
+      sub.append(tbtn("Traceroute", "Ver por qué nodos pasa la señal", () => this.probe(n, "trace")));
+      sub.append(tbtn("Posición", "Pedir su posición", () => this.probe(n, "pos")));
       actions.append(sub);
-      if (n.ping) actions.insertAdjacentHTML("beforeend", pingHtml(n.ping));
+      actions.insertAdjacentHTML("beforeend", resHtml(n));
       if (n.lat) actions.insertAdjacentHTML("beforeend", `<div class="posline">📍 <a target="_blank" rel="noopener" title="Ver en el mapa${n.alt ? " · altitud " + n.alt + " m" : ""}" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a></div>`);
       const sub2 = document.createElement("div");
       sub2.className = "nsub";
@@ -771,41 +780,73 @@ class Panel {
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }
 
-  // Ping: paquete privado corto con confirmación (want_ack). No aparece como mensaje en el otro nodo;
-  // medimos el tiempo hasta que llega su ACK.
-  async ping(n) {
-    const s = this.state;
+  // Ping, traceroute y petición de posición. No se fía de la promesa de la librería (que solo acaba con un
+  // ACK de ruta y da "tiempo agotado" cuando el destino contesta con datos): se escucha todo lo que llega.
+  // Ping = mi ficha de usuario (NODEINFO) pidiendo la suya: puerto básico que reenvían todos los repetidores,
+  // sin cifrado PKI y que no aparece como mensaje.
+  probe(n, kind) {
+    const s = this.state, P = Protobuf;
     if (!this.ready()) return this.toast("Conecta una radio primero");
-    if (n.ping?.pending) return;
-    n.ping = { pending: true };
+    const field = { ping: "ping", trace: "trace", pos: "posq" }[kind];
+    if (n[field]?.pending) return;
+    let bytes, port;
+    if (kind === "ping") {
+      const me = s.nodes.get(s.myNum) || {};
+      const user = s.myUser || create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0 });
+      [bytes, port] = [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP];
+    } else if (kind === "trace") [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
+    else [bytes, port] = [new Uint8Array(), P.Portnums.PortNum.POSITION_APP];
+    const d = s.device, id = d.generateRandId();
+    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: bytes, portnum: port, wantResponse: true } }, from: s.myNum, to: n.num, id, wantAck: true, channel: 0 });
+    const pr = { id, kind, field, to: n.num, n, t0: performance.now() };
+    s.probes.set(id, pr);
+    n[field] = { pending: true };
     this.renderSoon();
-    const t0 = performance.now();
-    // Se manda mi ficha de usuario (NODEINFO) con confirmación: es un puerto básico que todos los repetidores
-    // reenvían (también los que solo repiten lo "básico"), no usa cifrado PKI (que falla si el otro no tiene
-    // mi clave) y no aparece como mensaje en el otro nodo. Sin mi ficha, se usa un paquete privado.
-    const P = Protobuf;
-    const user = s.myUser || (() => { const me = s.nodes.get(s.myNum); return me?.longName ? create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName, shortName: me.shortName || "", hwModel: me.hwModel || 0 }) : null; })();
-    const [bytes, port] = user ? [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP] : [new TextEncoder().encode("ping"), P.Portnums.PortNum.PRIVATE_APP];
-    try {
-      const id = await s.device.sendPacket(bytes, port, n.num, 0, true, false);
-      const ms = performance.now() - t0;
-      const by = s.ackFrom?.get(id);
-      if (by !== undefined && by !== n.num) {
-        // Solo lo confirmó un repetidor (o mi radio al oír que lo repetían): no prueba que el destino lo recibiera.
-        n.ping = { ok: false, relay: true, ms, t: Date.now() };
-        this.toast(`${this.nodeName(n.num)}: salió a la malla, pero sin respuesta del destino`);
-        this.addLog(`Ping a ${this.nodeName(n.num)}: lo repitió ${by === s.myNum ? "un vecino" : this.nodeName(by)}, sin confirmación del destino (${fmtMs(ms)})`);
-      } else {
-        n.ping = { ok: true, ms, t: Date.now() };
-        this.toast(`${this.nodeName(n.num)} responde: ${fmtMs(ms)}`);
-        this.addLog(`Ping a ${this.nodeName(n.num)}: respuesta en ${fmtMs(ms)}`);
+    pr.timer = setTimeout(() => this.probeDone(pr, { ok: false, why: pr.relay ? "salió por un repetidor, el destino no contestó" : "tiempo agotado" }), kind === "trace" ? 120e3 : 75e3);
+    d.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).catch(() => {});
+    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Petición de posición" }[kind]} a ${this.nodeName(n.num)} enviado`);
+  }
+
+  probeAnswer(pr, p, dec, heardOnly) {
+    const s = this.state, P = Protobuf;
+    if (dec?.portnum === 5) {
+      const r = fromBinary(P.Mesh.RoutingSchema, dec.payload);
+      const err = r.variant?.case === "errorReason" ? r.variant.value : 0;
+      if (err) {
+        const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", NO_RESPONSE: "no quiso contestar", NO_INTERFACE: "sin interfaz", DUTY_CYCLE_LIMIT: "límite de emisión", RATE_LIMIT_EXCEEDED: "demasiadas peticiones, espera" }[P.Mesh.Routing_Error[err]] || P.Mesh.Routing_Error[err] || "error " + err;
+        // NO_RESPONSE del propio destino = llegó pero no manda datos (p. ej. no comparte posición).
+        if (p.from === pr.to && P.Mesh.Routing_Error[err] === "NO_RESPONSE") return this.probeDone(pr, { ok: pr.kind === "ping", why: pr.kind === "pos" ? "llegó, pero no comparte su posición" : "llegó, pero no contesta" });
+        return this.probeDone(pr, { ok: false, why });
       }
-    } catch (e) {
-      n.ping = { ok: false, t: Date.now() };
-      const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", NO_RESPONSE: "sin respuesta", TOO_LARGE: "paquete grande", DUTY_CYCLE_LIMIT: "límite de emisión" }[P.Mesh.Routing_Error[e?.error]] || P.Mesh.Routing_Error[e?.error] || (e?.id ? "tiempo agotado" : e?.message) || "sin respuesta";
-      this.toast(`${this.nodeName(n.num)} no responde (${why})`);
-      this.addLog(`Ping a ${this.nodeName(n.num)}: sin respuesta (${why})`);
+      if (p.from !== pr.to) { pr.relay = true; return; } // solo lo confirmó mi radio/un repetidor: seguir esperando la respuesta
+      if (pr.kind === "ping") return this.probeDone(pr, { ok: true });
+      pr.acked = true; return; // traceroute/posición: el destino lo recibió; se espera la respuesta con datos
     }
+    if (pr.kind === "trace" && dec?.portnum === P.Portnums.PortNum.TRACEROUTE_APP) {
+      const rd = fromBinary(P.Mesh.RouteDiscoverySchema, dec.payload);
+      const go = [s.myNum, ...rd.route, pr.to].map((x) => this.nodeName(x));
+      const back = rd.routeBack?.length ? [pr.to, ...rd.routeBack, s.myNum].map((x) => this.nodeName(x)) : null;
+      return this.probeDone(pr, { ok: true, route: go.join(" → "), back: back?.join(" → "), hops: rd.route.length });
+    }
+    if (pr.kind === "pos" && dec?.portnum === P.Portnums.PortNum.POSITION_APP) {
+      const pos = posFields(fromBinary(P.Mesh.PositionSchema, dec.payload));
+      return this.probeDone(pr, pos.lat ? { ok: true } : { ok: false, why: "no comparte su posición" });
+    }
+    if (pr.kind === "ping" && (heardOnly || dec)) return this.probeDone(pr, { ok: true });
+  }
+
+  probeDone(pr, r) {
+    const s = this.state;
+    if (!s.probes?.has(pr.id)) return;
+    s.probes.delete(pr.id); clearTimeout(pr.timer);
+    const ms = performance.now() - pr.t0;
+    pr.n[pr.field] = { ...r, ms, t: Date.now() };
+    const name = this.nodeName(pr.to);
+    const txt = pr.kind === "ping" ? (r.ok ? `responde en ${fmtMs(ms)}` : `no responde (${r.why})`)
+      : pr.kind === "trace" ? (r.ok ? `ruta: ${r.route}` : `traceroute sin respuesta (${r.why})`)
+      : r.ok ? "posición recibida" : `posición: ${r.why}`;
+    this.toast(`${name}: ${txt}`);
+    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Posición" }[pr.kind]} ${name}: ${txt}${r.back ? " · vuelta: " + r.back : ""} (${fmtMs(ms)})`);
     this.savePings();
     this.renderSoon();
   }
@@ -813,10 +854,11 @@ class Panel {
   savePings() {
     const s = this.state;
     if (!s.myNum) return;
-    const out = {};
-    for (const n of s.nodes.values()) if (n.ping && !n.ping.pending) out[n.num] = n.ping;
+    const out = {}, keep = (x) => (x && !x.pending ? x : undefined);
+    for (const n of s.nodes.values()) { const r = { ping: keep(n.ping), trace: keep(n.trace), pos: keep(n.posq) }; if (r.ping || r.trace || r.pos) out[n.num] = r; }
     try { localStorage.setItem("mesh.pings." + s.myNum, JSON.stringify(out)); } catch {}
   }
+
 
   // Favoritos: se guardan en la propia radio (igual que en la app oficial).
   async toggleFav(n) {
@@ -902,12 +944,17 @@ function reach(n) {
   return { cls: "no", label: "🔴 No accesible", title: heard ? "No se le oye desde hace más de 2 h" : "Nunca se le ha oído" };
 }
 
-function pingHtml(p) {
-  if (p.pending) return `<div class="pingline wait">⏱ haciendo ping…</div>`;
-  const when = new Date(p.t).toLocaleString();
-  if (p.relay) return `<div class="pingline wait" title="Último ping: ${when}. Un repetidor lo reenvió, pero el destino no confirmó">⏱ Ping <b>solo repetidor</b> · ${ago(p.t)}</div>`;
-  return p.ok ? `<div class="pingline ok" title="Último ping: ${when}">⏱ Ping <b>${fmtMs(p.ms)}</b> · ${ago(p.t)}</div>`
-    : `<div class="pingline bad" title="Último ping: ${when}">⏱ Ping <b>sin resp.</b> · ${ago(p.t)}</div>`;
+// Resultado guardado de Ping / Traceroute / Posición, bajo los botones de la tarjeta del nodo.
+function resHtml(n) {
+  const line = (r, icon, label, okTxt) => {
+    if (!r) return "";
+    if (r.pending) return `<div class="pingline wait">${icon} ${label}: esperando…</div>`;
+    const tip = esc(`${label} · ${new Date(r.t).toLocaleString()}${r.why ? " · " + r.why : ""}${r.route ? " · ida: " + r.route : ""}${r.back ? " · vuelta: " + r.back : ""}`);
+    return `<div class="pingline ${r.ok ? "ok" : "bad"}" title="${tip}">${icon} ${label} <b>${esc(r.ok ? okTxt(r) : r.why || "sin resp.")}</b> · ${ago(r.t)}</div>`;
+  };
+  return line(n.ping, "⏱", "Ping", (r) => fmtMs(r.ms))
+    + line(n.trace, "🧭", "Ruta", (r) => (r.hops ? r.hops + (r.hops === 1 ? " salto" : " saltos") : "directo") + (r.route ? " · " + r.route.split(" → ").slice(1, -1).join(" → ") : ""))
+    + line(n.posq, "📍", "Posición", () => "recibida");
 }
 function tbtn(label, title, fn) { const b = document.createElement("button"); b.className = "tiny"; b.textContent = label; b.title = title; b.onclick = fn; return b; }
 function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
