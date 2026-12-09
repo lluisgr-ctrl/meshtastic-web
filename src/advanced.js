@@ -1,3 +1,4 @@
+import { HW_MODELS } from "./hwmodels.js";
 // Funciones del modo Advanced: mapa, telemetría, configuración completa, canales, módulos,
 // paquetes y mantenimiento.
 import L from "leaflet";
@@ -202,7 +203,7 @@ function renderUser(ctx, body) {
     <label class="frow"><span>Nombre corto (máx. 4)</span><input id="uShort" maxlength="4" value="${ctx.esc(u.shortName || "")}"></label>
     <label class="frow check"><span>Radioaficionado con licencia (desactiva cifrado)</span><input id="uLic" type="checkbox" ${u.isLicensed ? "checked" : ""}></label>
     <label class="frow"><span>ID</span><input disabled value="${ctx.esc(u.id || "")}"></label>
-    <label class="frow"><span>Hardware</span><input disabled value="${P.Mesh.HardwareModel[u.hwModel] || ""}"></label></form>`;
+    <label class="frow"><span>Hardware</span><input disabled value="${HW_MODELS[u.hwModel] || P.Mesh.HardwareModel[u.hwModel] || ""}"></label></form>`;
   body.append(saveBar(ctx, async () => {
     const nu = clone(P.Mesh.UserSchema, u);
     Object.assign(nu, { longName: body.querySelector("#uLong").value.trim(), shortName: body.querySelector("#uShort").value.trim(), isLicensed: body.querySelector("#uLic").checked });

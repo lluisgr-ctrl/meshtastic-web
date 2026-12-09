@@ -1,3 +1,4 @@
+import { HW_MODELS } from "./hwmodels.js";
 // Administración remota de nodos (modo Advanced).
 // Envía AdminMessage por radio a otro nodo. Requisitos en el nodo remoto (firmware 2.5+):
 // tener la clave pública de MI radio en Configuración → Seguridad → Admin key.
@@ -229,7 +230,7 @@ function render(ctx, keepForm = false) {
 function sessHtml(ctx, r) {
   const ok = r.passkey && Date.now() - r.passkeyT < SESSION_MS;
   const m = r.metadata;
-  return `<p>${ok ? "🟢 Sesión de administración activa" : "⚪ Sin sesión (se abre sola al enviar el primer comando)"}${m ? ` · firmware <b>${ctx.esc(m.firmwareVersion)}</b> · ${P.Mesh.HardwareModel[m.hwModel] || ""} · rol ${P.Config.Config_DeviceConfig_Role[m.role] || ""}` : ""}</p>`;
+  return `<p>${ok ? "🟢 Sesión de administración activa" : "⚪ Sin sesión (se abre sola al enviar el primer comando)"}${m ? ` · firmware <b>${ctx.esc(m.firmwareVersion)}</b> · ${(HW_MODELS[m.hwModel] || P.Mesh.HardwareModel[m.hwModel]) || ""} · rol ${P.Config.Config_DeviceConfig_Role[m.role] || ""}` : ""}</p>`;
 }
 
 function gpioText(r, pin) {

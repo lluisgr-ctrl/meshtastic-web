@@ -1,3 +1,4 @@
+import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
@@ -468,7 +469,7 @@ class Panel {
       const card = document.createElement("div");
       const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
       card.className = "node" + (fresh ? "" : " stale") + (n.fav ? " fav" : "");
-      const hw = Protobuf.Mesh.HardwareModel[n.hwModel] || "";
+      const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || (n.hwModel ? "modelo nº " + n.hwModel : "");
       const sig = signal(n.snr);
       const hop = n.viaMqtt ? `<span class="hop mqtt" title="Llega por internet (MQTT)">MQTT</span>`
         : n.hops !== undefined ? `<span class="hop h${Math.min(n.hops, 3)}" title="Saltos">${n.hops === 0 ? "Directo" : n.hops + (n.hops === 1 ? " salto" : " saltos")}</span>` : `<span class="hop">? saltos</span>`;
@@ -476,7 +477,7 @@ class Panel {
       card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
         <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small>${n.lastHeard ? "visto " + ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
         <div class="linkq">${hop}${sigHtml}</div>
-        <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut">${hexId(n.num)}</span>
+        <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut adv">${hexId(n.num)}</span>
         ${n.lat ? `<br>📍 <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : ""}</div></div>`;
       card.querySelector(".star").onclick = () => this.toggleFav(n);
       const actions = document.createElement("div");
@@ -510,7 +511,7 @@ class Panel {
     const rows = [
       ["Nombre", me ? `${me.longName || ""} (${me.shortName || ""})` : "—"],
       ["ID", s.myNum ? hexId(s.myNum) : "—"],
-      ["Hardware", me?.hwModel ? Protobuf.Mesh.HardwareModel[me.hwModel] : "—"],
+      ["Hardware", me?.hwModel ? (HW_MODELS[me.hwModel] || Protobuf.Mesh.HardwareModel[me.hwModel]) : "—"],
       ["Firmware", s.firmware || "—"],
       ["Región", s.lora ? C.Config_LoRaConfig_RegionCode[s.lora.region] : "—"],
       ["Preset", s.lora ? C.Config_LoRaConfig_ModemPreset[s.lora.modemPreset] : "—"],
@@ -605,7 +606,7 @@ const ROLES = {
   REPEATER: ["Repetidor", "Solo repite, no aparece en la lista", "rrouter"],
 };
 function prettyHw(h) {
-  const special = { TBEAM: "T-Beam", TBEAM_V0P7: "T-Beam 0.7", T_DECK: "T-Deck", T_ECHO: "T-Echo", T_WATCH_S3: "T-Watch S3", TLORA_V2: "T-LoRa V2", TLORA_V1: "T-LoRa V1", TLORA_T3_S3: "T3-S3", LILYGO_TBEAM_S3_CORE: "T-Beam S3", WIO_WM1110: "Wio Tracker WM1110", TRACKER_T1000_E: "SenseCAP T1000-E", PRIVATE_HW: "DIY / privado", UNSET: "sin definir" };
+  const special = { M5STACK_CARDPUTER_ADV: "M5Stack Cardputer ADV", TBEAM: "T-Beam", TBEAM_V0P7: "T-Beam 0.7", T_DECK: "T-Deck", T_ECHO: "T-Echo", T_WATCH_S3: "T-Watch S3", TLORA_V2: "T-LoRa V2", TLORA_V1: "T-LoRa V1", TLORA_T3_S3: "T3-S3", LILYGO_TBEAM_S3_CORE: "T-Beam S3", WIO_WM1110: "Wio Tracker WM1110", TRACKER_T1000_E: "SenseCAP T1000-E", PRIVATE_HW: "DIY / privado", UNSET: "sin definir" };
   if (special[h]) return special[h];
   return h.split("_").map((w) => (/\d/.test(w) && w.length > 3 ? w : w[0] + w.slice(1).toLowerCase())).join(" ").replace(/^M5stack/, "M5Stack").replace(/^Heltec /, "Heltec ");
 }
