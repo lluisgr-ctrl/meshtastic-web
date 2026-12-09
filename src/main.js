@@ -66,7 +66,6 @@ class Panel {
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => this.disconnect();
     this.q(".btnReconn").onclick = () => this.reconnectNow();
-    pullToReconnect(this);
     this.q(".nodeRefresh").onclick = async () => {
       const s = this.state;
       if (!this.ready()) return this.toast("Espera a que la radio esté Lista");
@@ -134,7 +133,8 @@ class Panel {
   }
 
   setTab(t) {
-    if (app.mode === "simple" && ADV_TABS.has(t)) t = "chat";
+    if (app.mode !== "advanced" && ADV_TABS.has(t)) t = "chat";
+    if (app.mode === "easy" && t === "radio") t = "chat";
     this.state.tab = t;
     if (t === "chat") delete this.state.unread[this.state.current];
     this.qa(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
@@ -583,7 +583,8 @@ class Panel {
     const s = this.state;
     this.applyClock();
     const st = this.q(".status");
-    st.textContent = (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
+    st.textContent = app.mode === "easy" ? ({ 7: "✅ Conectada", 2: "Sin conectar" }[s.status] || (s.status ? "⏳ Conectando…" : "Sin conectar"))
+      : (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
     st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
@@ -683,11 +684,13 @@ class Panel {
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
-      head.textContent = (m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
+      const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
+      head.textContent = app.mode === "easy" ? (m.mine ? "Yo" : this.longName(m.from)) + " · " + fmtTime(m.time) + easyMark
+        : (m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
-      if (!m.mine) {
+      if (!m.mine && app.mode !== "easy") {
         const rb = document.createElement("button");
         rb.className = "statsbtn";
         rb.textContent = "📊 Responder con mis stats";
@@ -714,13 +717,14 @@ class Panel {
   // Nodos visibles según el filtro de actividad, la búsqueda y el orden elegidos.
   visibleNodes() {
     const s = this.state;
-    const hours = Number(this.q(".nodeFilter").value) || 0;
-    const term = this.q(".nodeSearch").value.trim().toLowerCase();
+    const easy = app.mode === "easy";
+    const hours = easy ? 24 : Number(this.q(".nodeFilter").value) || 0;
+    const term = easy ? "" : this.q(".nodeSearch").value.trim().toLowerCase();
     const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
-    const favOnly = this.q(".nodeFilter").value === "fav";
+    const favOnly = !easy && this.q(".nodeFilter").value === "fav";
     let list = favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
     if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
-    const sort = this.q(".nodeSort").value;
+    const sort = easy ? "name" : this.q(".nodeSort").value;
     const by = {
       recent: (a, b) => (b.lastHeard || 0) - (a.lastHeard || 0),
       signal: (a, b) => (b.snr ?? -99) - (a.snr ?? -99),
@@ -1104,11 +1108,14 @@ function setMode(m) {
   app.mode = m;
   localStorage.setItem("mesh.mode", m);
   document.body.classList.toggle("advanced", m === "advanced");
+  document.body.classList.toggle("easy", m === "easy");
+  $("#btnEasy").classList.toggle("on", m === "easy");
   $("#btnSimple").classList.toggle("on", m === "simple");
   $("#btnAdvanced").classList.toggle("on", m === "advanced");
-  app.panels.forEach((p) => p.setTab(p.state.tab));
+  app.panels.forEach((p) => { p.setTab(p.state.tab); p.renderAll(); });
 }
 
+$("#btnEasy").onclick = () => setMode("easy");
 $("#btnSimple").onclick = () => setMode("simple");
 $("#btnAdvanced").onclick = () => setMode("advanced");
 $("#btnAdd").onclick = addPanel;

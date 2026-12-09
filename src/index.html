@@ -248,6 +248,24 @@
   .rreq code { word-break:break-all; }
   .check { display:flex; gap:6px; align-items:center; }
   .adv { display:none !important; }
+  /* Modo Fácil: solo conectar, leer y escribir. Letra y botones grandes. */
+  .onlyeasy { display:none; }
+  body.easy .onlyeasy { display:inline; } body.easy .noeasy { display:none !important; }
+  body.easy #btnAdd, body.easy .selfstats, body.easy .btnReconn, body.easy .btnUsb, body.easy .btnDemo, body.easy .support,
+  body.easy .tabs [data-tab="radio"], body.easy .statsAll, body.easy .chatTitle .kind, body.easy .clearConv, body.easy .delConv,
+  body.easy .nodebar, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
+  body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle > span:nth-child(2) { display:none !important; }
+  body.easy .panel { font-size:17px; }
+  body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }
+  body.easy .connect { justify-content:center; }
+  body.easy .tabs button { font-size:17px; padding:10px 14px; }
+  body.easy .convs button { font-size:16px; padding:7px 12px; }
+  body.easy .messages .msg { font-size:17px; }
+  body.easy .msgInput { font-size:17px; }
+  body.easy .sendBtn { font-size:18px; padding:10px 20px; }
+  body.easy .nodes .node { grid-template-columns:minmax(0,1fr) auto; }
+  body.easy .nact { width:auto; }
+  body.easy .nact .msgbtn { font-size:17px; padding:10px 16px; }
   body.advanced .adv { display:revert !important; }
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:#203041; border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
@@ -271,6 +289,7 @@
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
   <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
   <div class="mode" role="group" aria-label="Modo">
+    <button id="btnEasy" title="Lo mínimo: conectar, leer y escribir mensajes">Fácil</button>
     <button id="btnSimple" class="on">Simple</button>
     <button id="btnAdvanced">Advanced</button>
   </div>
@@ -293,7 +312,7 @@
   <div class="bar">
     <div class="connectBox">
       <div class="connect">
-        <button class="btnBle primary big">🔵 Bluetooth</button>
+        <button class="btnBle primary big">🔵 <span class="noeasy">Bluetooth</span><span class="onlyeasy">Conectar mi radio</span></button>
         <button class="btnUsb big">🔌 USB</button>
         <label class="adv mut">Baudios
           <select class="baud"><option>115200</option><option>921600</option><option>57600</option><option>38400</option><option>9600</option></select>
@@ -306,7 +325,7 @@
 
   <nav class="tabs">
     <button data-tab="chat" class="on">💬 Mensajes</button>
-    <button data-tab="nodes">👥 Nodos <span class="nodeCount"></span></button>
+    <button data-tab="nodes">👥 <span class="noeasy">Nodos <span class="nodeCount"></span></span><span class="onlyeasy">Personas</span></button>
     <button data-tab="map" class="adv">🗺️ Mapa</button>
     <button data-tab="telemetry" class="adv">📈 Telemetría</button>
     <button data-tab="config" class="adv">🛠️ Configuración</button>
