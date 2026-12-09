@@ -279,7 +279,10 @@ class Panel {
     s.probes = new Map();
     ev.onMeshPacket.subscribe((p) => {
       const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
-      if (dec?.portnum === 5 && dec.requestId && p.to === s.myNum) this.onMsgRouting(p, dec);
+      if (dec?.portnum === 5 && dec.requestId) {
+        try { const r = fromBinary(Protobuf.Mesh.RoutingSchema, dec.payload); const e = r.variant?.case === "errorReason" ? Protobuf.Mesh.Routing_Error[r.variant.value] : r.variant?.case; this.addLog(`Confirmación de ${p.from === s.myNum ? "mi radio" : this.nodeName(p.from)} para el paquete ${dec.requestId}: ${e === "NONE" ? "OK" : e}`); } catch {}
+        this.onMsgRouting(p, dec);
+      }
       const pr = dec?.requestId && s.probes.get(dec.requestId);
       if (pr) return this.probeAnswer(pr, p, dec);
       for (const q of s.probes.values()) if (q.kind === "ping" && q.to === p.from && p.from !== s.myNum) { this.probeAnswer(q, p, dec, true); break; }
@@ -480,7 +483,10 @@ class Panel {
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
     try {
-      const id = await s.device.sendText(text, dest, true, channel);
+      const pid = s.device.sendText(text, dest, true, channel);
+      const last = (s.convs[s.current] || []).filter((x) => x.mine).pop();
+      if (last?.id) this.addLog(`Mensaje enviado (paquete ${last.id})${type === "dm" ? " a " + this.nodeName(dest) : ""}`);
+      const id = await pid;
       this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
       if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
@@ -1185,6 +1191,12 @@ function fixBle(t, log) {
     if (this.reading) { again = true; return; }
     do { again = false; try { await orig(); } catch (e) { log("Bluetooth: error leyendo (" + (e?.message || e) + ")"); return; } } while (again);
   };
+  // Algunos móviles pierden avisos de "hay datos" de la radio: entonces confirmaciones y respuestas se quedan
+  // esperando dentro de la radio. Se lee cada 3 s por si acaso (si no hay nada, es una lectura vacía).
+  const poll = setInterval(() => {
+    if (t.closingByUser || t.lastStatus === 2) return clearInterval(poll);
+    if (t.gattServer?.connected && !t.reading) t.readFromRadio();
+  }, 3000);
 }
 
 // Mantener la pantalla encendida mientras haya una radio por Bluetooth (Android corta el Bluetooth
