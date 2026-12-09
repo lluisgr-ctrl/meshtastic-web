@@ -695,7 +695,7 @@ class Panel {
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
-      if (!m.mine && app.mode !== "easy") {
+      if (!m.mine) {
         const rb = document.createElement("button");
         rb.className = "statsbtn";
         rb.textContent = "📊 Responder con mis stats";
