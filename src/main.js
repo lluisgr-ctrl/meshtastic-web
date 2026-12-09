@@ -68,7 +68,7 @@ class Panel {
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => this.disconnect();
     this.q(".btnReconn").onclick = () => this.reconnectNow();
-    // Basic: botón de mapa en la cabecera (abre/cierra el mapa con los nodos).
+    // Basic y Simple: botón de mapa en la cabecera (abre/cierra el mapa con los nodos).
     this.q(".btnMap").onclick = () => { this.setTab(this.state.tab === "map" ? "chat" : "map"); setTimeout(() => this.map?.invalidateSize(), 50); };
     this.q(".nodeRefresh").onclick = async () => {
       const s = this.state;
@@ -137,7 +137,7 @@ class Panel {
   }
 
   setTab(t) {
-    if (app.mode !== "advanced" && ADV_TABS.has(t) && !(app.mode === "easy" && t === "map")) t = "chat";
+    if (app.mode !== "advanced" && ADV_TABS.has(t) && t !== "map") t = "chat";
     if (app.mode === "easy" && t === "radio") t = "chat";
     this.state.tab = t;
     if (t === "chat") delete this.state.unread[this.state.current];
@@ -606,7 +606,7 @@ class Panel {
     this.renderConvs(); this.renderChat();
     if (s.tab === "nodes") this.renderNodes();
     if (s.tab === "radio") this.renderRadio();
-    if (s.tab === "map" && (app.mode === "advanced" || app.mode === "easy")) Adv.renderMap(this);
+    if (s.tab === "map") Adv.renderMap(this);
     this.q(".btnMap").classList.toggle("on", s.tab === "map");
     if (app.mode === "advanced") {
       if (s.tab === "telemetry") Adv.renderTelemetry(this);
