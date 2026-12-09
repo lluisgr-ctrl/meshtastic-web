@@ -274,6 +274,7 @@ class Panel {
     s.probes = new Map();
     ev.onMeshPacket.subscribe((p) => {
       const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
+      if (dec?.portnum === 5 && dec.requestId && p.to === s.myNum) this.onMsgRouting(p, dec);
       const pr = dec?.requestId && s.probes.get(dec.requestId);
       if (pr) return this.probeAnswer(pr, p, dec);
       for (const q of s.probes.values()) if (q.kind === "ping" && q.to === p.from && p.from !== s.myNum) { this.probeAnswer(q, p, dec, true); break; }
@@ -400,11 +401,37 @@ class Panel {
     this.renderSoon();
   }
 
-  setMsgStatus(id, status) {
+  setMsgStatus(id, status, why, onlyIfSending) {
     for (const list of Object.values(this.state.convs)) {
-      const m = list.find((x) => x.id === id);
-      if (m) { m.status = status; saveMessages(this); this.renderSoon(); return; }
+      const m = list.find((x) => x.id === id && x.mine);
+      if (m) {
+        if (onlyIfSending && m.status && m.status !== "sending") return;
+        m.status = status; m.why = why; saveMessages(this); this.renderSoon(); return;
+      }
     }
+  }
+  // Confirmaciones de mis mensajes, leídas directamente de los paquetes de ruta (no de la promesa de la librería).
+  // Privado: ✓ entregado si confirma el destino. Canal: ✓ si algún nodo lo repitió; si nadie lo repite
+  // (p. ej. solo hay nodos "cliente mudo") la radio da MAX_RETRANSMIT, pero el mensaje sí salió.
+  onMsgRouting(p, dec) {
+    const s = this.state;
+    let m, key;
+    for (const [k, list] of Object.entries(s.convs)) { m = list.find((x) => x.id === dec.requestId && x.mine); if (m) { key = k; break; } }
+    if (!m) return;
+    const r = fromBinary(Protobuf.Mesh.RoutingSchema, dec.payload);
+    const err = r.variant?.case === "errorReason" ? r.variant.value : 0, name = Protobuf.Mesh.Routing_Error[err];
+    const dm = key.startsWith("dm:"), dest = dm ? Number(key.slice(3)) : null;
+    if (!err) {
+      if (!dm) this.setMsgStatus(m.id, "ack");
+      else if (p.from === dest) this.setMsgStatus(m.id, "ack");
+      else if (m.status !== "ack") this.setMsgStatus(m.id, "relay");
+      return;
+    }
+    if (!dm && name === "MAX_RETRANSMIT") return this.setMsgStatus(m.id, "sent", "nadie lo repitió", true);
+    if (m.status === "ack") return;
+    const why = { MAX_RETRANSMIT: "no confirmó", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", DUTY_CYCLE_LIMIT: "límite de emisión", TOO_LARGE: "muy largo" }[name] || name;
+    this.setMsgStatus(m.id, "error", why);
+    this.addLog(`Mensaje sin confirmar (${why})`);
   }
 
   async send() {
@@ -420,9 +447,9 @@ class Panel {
     const channel = type === "ch" ? Number(val) : 0;
     try {
       const id = await s.device.sendText(text, dest, true, channel);
-      this.setMsgStatus(id, "ack");
+      this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
-      if (e?.id) this.setMsgStatus(e.id, "error");
+      if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
       this.addLog("Fallo al enviar: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
     }
   }
@@ -471,9 +498,9 @@ class Panel {
     const channel = type === "ch" ? Number(val) : 0;
     try {
       const id = await s.device.sendText(this.statsText(m), dest, true, channel, m?.id);
-      this.setMsgStatus(id, "ack");
+      this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
-      if (e?.id) this.setMsgStatus(e.id, "error");
+      if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
       this.addLog("Fallo al enviar stats: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
     }
   }
@@ -600,7 +627,7 @@ class Panel {
       div.className = "msg " + (m.mine ? "mine" : "theirs");
       const head = document.createElement("div");
       head.className = "meta";
-      const mark = m.mine ? { sending: " · enviando…", ack: " · ✓ entregado", error: " · ✗ sin confirmar" }[m.status] || "" : "";
+      const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
       head.textContent = (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
