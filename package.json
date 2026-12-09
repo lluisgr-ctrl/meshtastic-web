@@ -15,6 +15,7 @@
     "@meshtastic/transport-web-bluetooth": "^0.1.5",
     "@meshtastic/transport-web-serial": "^0.2.5",
     "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
     "maplibre-gl": "^5.24.1"
   },

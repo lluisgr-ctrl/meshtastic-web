@@ -7,6 +7,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
+import { openQrImport } from "./qrchannels.js";
 
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -89,6 +90,7 @@ class Panel {
       saveMessages(this); this.renderAll(); this.toast("Conversación limpiada");
     };
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { this.state.convs = {}; saveMessages(this); this.renderAll(); } };
+    this.q(".btnQr").onclick = () => openQrImport(this);
     this.q(".btnImport").onclick = () => this.q(".importFile").click();
     this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
     this.q("#pktFilter").oninput = () => this.renderSoon();

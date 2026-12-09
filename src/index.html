@@ -227,6 +227,13 @@
   .rhead { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); border-radius:12px 12px 0 0; position:sticky; top:0; }
   .rbody { padding:10px 14px 16px; }
   .rbody h4 { margin:14px 0 6px; }
+  .qcam { display:none; position:relative; max-width:420px; margin:0 auto 8px; border-radius:10px; overflow:hidden; background:#000; }
+  .qcam.on { display:block; }
+  .qcam video { width:100%; display:block; }
+  .qframe { position:absolute; inset:18%; border:3px solid var(--pc); border-radius:12px; box-shadow:0 0 0 999px rgba(0,0,0,.35); }
+  .qpaste { display:flex; gap:6px; } .qpaste input { flex:1; min-width:0; }
+  .qwarn { background:#3d3414; color:#f2d77a; border-radius:8px; padding:6px 10px; font-size:13px; }
+  .qlist .rk { cursor:pointer; }
   .rreq { background:#1a2633; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
   .rreq summary { cursor:pointer; font-weight:600; }
   .rreq code { word-break:break-all; }
@@ -352,6 +359,7 @@
       <p class="btns">
         <button class="btnNotif small">Activar notificaciones</button>
         <button class="btnClear small">Borrar mensajes guardados</button>
+        <button class="btnQr small primary" title="Escanea el QR de canales de Meshtastic (o de un contacto) y elige qué añadir a la radio">📷 Añadir canales desde QR</button>
         <button class="btnImport small" title="Trae los chats de la app oficial Meshtastic (Android): Ajustes › Copia de seguridad de la base de datos, y elige aquí ese archivo .db">📥 Importar chats de la app oficial</button>
         <input type="file" class="importFile" accept=".db,.sqlite,application/octet-stream,application/x-sqlite3" hidden>
       </p>
