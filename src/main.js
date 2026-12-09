@@ -89,6 +89,13 @@ class Panel {
     Adv.bindMaintenance(this);
   }
 
+  // Se puede usar la radio aunque no haya terminado de cargar todo (algunas por Bluetooth tardan
+  // mucho o no mandan el "fin de configuración"): basta con estar conectada y saber quién es.
+  ready() {
+    const s = this.state;
+    return !!s.device && (s.status === 7 || (s.status >= 5 && !!s.myNum));
+  }
+
   // ¿Es la radio que estás usando? Con varias, solo la última que has tocado (o la visible en el móvil).
   inFocus() {
     if (document.hidden || this.root.classList.contains("mhide")) return false;
@@ -148,6 +155,15 @@ class Panel {
       if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); }
       if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
       if (st === 7 && kind === "ble") { d.setHeartbeatInterval(60 * 1000); this.retries = 0; }
+      if (kind === "ble" && (st === 5 || st === 6) && !s.blePoll) {
+        // Si la radio deja de avisar a mitad de la carga, se sigue leyendo; a los 30 s se vuelve a pedir la configuración.
+        const t0 = Date.now(); let asked = false;
+        s.blePoll = setInterval(() => {
+          if (this.state !== s || s.status === 7 || s.status === 2) { clearInterval(s.blePoll); return; }
+          s.transport?.readFromRadio?.();
+          if (!asked && Date.now() - t0 > 30000) { asked = true; this.addLog("La radio no terminó de cargar; se vuelve a pedir la configuración"); d.configure().catch(() => {}); }
+        }, 1500);
+      }
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
@@ -311,7 +327,7 @@ class Panel {
     const input = this.q(".msgInput");
     const text = input.value.trim();
     if (!text) return;
-    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (!this.ready()) return this.toast("Conecta una radio primero");
     if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
     input.value = "";
     const [type, val] = s.current.split(":");
@@ -364,7 +380,7 @@ class Panel {
 
   async sendStats(m) {
     const s = this.state;
-    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (!this.ready()) return this.toast("Conecta una radio primero");
     const [type, val] = s.current.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
@@ -513,8 +529,8 @@ class Panel {
       this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹 Vaciar</button>`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
-    this.q(".sendBtn").disabled = s.status !== 7;
-    this.q(".statsAll").disabled = s.status !== 7;
+    this.q(".sendBtn").disabled = !this.ready();
+    this.q(".statsAll").disabled = !this.ready();
   }
 
   // Nodos visibles según el filtro de actividad, la búsqueda y el orden elegidos.
@@ -604,7 +620,7 @@ class Panel {
   // medimos el tiempo hasta que llega su ACK.
   async ping(n) {
     const s = this.state;
-    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (!this.ready()) return this.toast("Conecta una radio primero");
     if (n.ping?.pending) return;
     n.ping = { pending: true };
     this.renderSoon();
@@ -636,7 +652,7 @@ class Panel {
   // Favoritos: se guardan en la propia radio (igual que en la app oficial).
   async toggleFav(n) {
     const s = this.state;
-    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (!this.ready()) return this.toast("Conecta una radio primero");
     const fav = !n.fav;
     const admin = create(Protobuf.Admin.AdminMessageSchema, { payloadVariant: { case: fav ? "setFavoriteNode" : "removeFavoriteNode", value: n.num } });
     n.fav = fav;
@@ -652,7 +668,7 @@ class Panel {
   }
 
   async devCall(fn, okMsg) {
-    if (this.state.status !== 7) return this.toast("Conecta una radio primero");
+    if (!this.ready()) return this.toast("Conecta una radio primero");
     this.toast(okMsg);
     try { await fn(); } catch (e) { this.addLog("Sin respuesta: " + (e?.message || Protobuf.Mesh.Routing_Error[e?.error] || "")); }
   }
