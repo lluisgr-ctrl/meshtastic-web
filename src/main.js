@@ -603,8 +603,8 @@ class Panel {
       parts.push(`<span class="sig ${sig?.cls || ""}" title="Último paquete recibido de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}${s.lastRx.snr ? s.lastRx.snr.toFixed(1) + " dB" : ""}${s.lastRx.rssi ? ` <small>${s.lastRx.rssi} dBm</small>` : ""}</span>`);
     }
     const ch = m.channelUtilization ?? l.channelUtilization, air = m.airUtilTx ?? l.airUtilTx;
-    if (ch !== undefined) parts.push(`<span title="Uso del canal: % del tiempo que el canal LoRa está ocupado">📡 Canal ${ch.toFixed(1)}%</span>`);
-    if (air !== undefined) parts.push(`<span title="Tiempo de aire que usa mi radio transmitiendo (última hora)">⬆️ TX ${air.toFixed(1)}%</span>`);
+    if (ch !== undefined) parts.push(`<span title="Uso del canal: % del tiempo que el canal LoRa está ocupado">📡<span class="lbl"> Canal</span> ${ch.toFixed(1)}%</span>`);
+    if (air !== undefined) parts.push(`<span title="Tiempo de aire que usa mi radio transmitiendo (última hora)">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
     const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
     parts.push(`<span title="Nodos oídos en las últimas 2 horas / total">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
     el.innerHTML = parts.join("");

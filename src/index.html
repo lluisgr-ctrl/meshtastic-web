@@ -39,7 +39,7 @@
   /* Móvil: una radio a la vez, con pestañas para cambiar (sin scroll anidado). */
   #radioTabs[hidden] { display:none !important; }
   #radioTabs { display:flex; gap:4px; padding:4px 6px; background:#05090d; overflow-x:auto; }
-  #radioTabs button { flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:7px 8px; border:2px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #radioTabs button { flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:4px 8px; border:2px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #radioTabs button i { width:10px; height:10px; border-radius:50%; flex:none; }
   #radioTabs button.on { color:#fff; }
   /* Con el teclado abierto (poca altura) se esconden las cabeceras para que se vea la caja de escribir. */
@@ -67,6 +67,15 @@
   .selfstats:empty { display:none; }
   .selfstats > span { white-space:nowrap; } .selfstats small { color:var(--mut); }
   .selfstats .sig { font-size:12px; }
+  @media (max-width:600px) {
+    .phead { gap:5px; padding:4px 8px; row-gap:2px; }
+    .phead .pkind, .phead .lbl, .selfstats small, .selfstats .lbl { display:none; }
+    .phead .pname { flex:0 1 auto; min-width:0; }
+    .phead button.small { padding:3px 8px; flex:none; }
+    .phead .status { flex:none; }
+    .phead .selfstats { order:10; flex-basis:100%; margin-left:0; gap:9px; flex-wrap:nowrap; overflow:hidden; font-size:11px; }
+    .phead .selfstats .sig { font-size:11px; }
+  }
   .status { font-size:12px; padding:2px 9px; border-radius:20px; background:#333; white-space:nowrap; }
   .status.ok { background:var(--acc2); } .status.busy { background:#7a5b0c; } .status.off { background:#3b4654; }
   .bar { padding:10px 12px; border-bottom:1px solid var(--line); }
@@ -277,8 +286,8 @@
     <span class="selfstats"></span>
     <span class="sp"></span>
     <span class="status off">Desconectado</span>
-    <button class="btnReconn small" hidden title="Desconecta y vuelve a conectar la misma radio">🔄 Reconectar</button>
-    <button class="btnDisc small" hidden>Desconectar</button>
+    <button class="btnReconn small" hidden title="Desconecta y vuelve a conectar la misma radio">🔄<span class="lbl"> Reconectar</span></button>
+    <button class="btnDisc small" hidden title="Desconectar">⏏<span class="lbl"> Desconectar</span></button>
     <button class="btnClose small" title="Cerrar este panel" hidden>✕</button>
   </div>
   <div class="bar">
