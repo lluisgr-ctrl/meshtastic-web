@@ -619,7 +619,9 @@ class Panel {
       hops: (a, b) => (a.hops ?? 99) - (b.hops ?? 99),
       name: (a, b) => (a.longName || "~").localeCompare(b.longName || "~"),
     }[sort];
-    return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
+    // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
+    const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
+    return { list: list.sort((a, b) => rk(a) - rk(b) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
   }
 
   renderNodes() {
@@ -672,18 +674,81 @@ class Panel {
   renderRadio() {
     const s = this.state;
     const me = s.myNum ? s.nodes.get(s.myNum) : null;
-    const C = Protobuf.Config;
-    const rows = [
+    const C = Protobuf.Config, cf = s.config || {}, mc = s.moduleConfig || {};
+    const dev = cf.device, pos = cf.position, pw = cf.power, bt = cf.bluetooth, net = cf.network, dsp = cf.display, l = s.lora || cf.lora;
+    const m = s.selfMetrics || {}, st = s.localStats || {};
+    const yn = (v) => (v ? "Sí" : "No");
+    const num = (v) => (v == null ? undefined : Number(v).toLocaleString("es-ES"));
+    const pct = (v) => (v == null ? undefined : v.toFixed(1) + " %");
+    const every = (v) => (!v ? "intervalo por defecto" : "cada " + secs(v));
+    const secs = (v) => (!v ? "por defecto" : v < 120 ? v + " s" : v < 7200 ? Math.round(v / 60) + " min" : (v / 3600).toFixed(1).replace(".0", "") + " h");
+    const G = []; // [título, filas]
+    const sec = (t, rows) => { rows = rows.filter((r) => r[1] !== undefined && r[1] !== null && r[1] !== ""); if (rows.length) G.push([t, rows]); };
+    const hw = me?.hwModel ? HW_MODELS[me.hwModel] || Protobuf.Mesh.HardwareModel[me.hwModel] : undefined;
+    const roleName = dev ? C.Config_DeviceConfig_Role[dev.role] || { 12: "CLIENT_BASE" }[dev.role] : undefined;
+    sec("📟 Identidad", [
       ["Nombre", me ? `${me.longName || ""} (${me.shortName || ""})` : "—"],
-      ["ID", s.myNum ? hexId(s.myNum) : "—"],
-      ["Hardware", me?.hwModel ? (HW_MODELS[me.hwModel] || Protobuf.Mesh.HardwareModel[me.hwModel]) : "—"],
-      ["Firmware", s.firmware || "—"],
-      ["Región", s.lora ? C.Config_LoRaConfig_RegionCode[s.lora.region] : "—"],
-      ["Modo LoRa", s.lora ? loraText(s.lora) : "—"],
-      ["Batería", me?.battery ? (me.battery > 100 ? "USB" : me.battery + "%") : "—"],
-      ["Canales", [...s.channels.values()].map((c) => `${c.index}: ${c.name}${c.role === 1 ? " (primario)" : ""}`).join(", ") || "—"],
-    ];
-    this.q(".radioInfo").innerHTML = rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("");
+      ["ID", s.myNum ? hexId(s.myNum) + " · nº " + s.myNum : "—"],
+      ["Modelo", hw ? prettyHw(hw) : undefined],
+      ["Firmware", s.firmware],
+      ["Rol", roleName ? ROLES[roleName]?.[0] || roleName : undefined, roleName && ROLES[roleName]?.[1]],
+      ["Licencia radioaf.", s.myUser?.isLicensed ? "Sí (sin cifrado)" : undefined],
+    ]);
+    const bat = m.batteryLevel || me?.battery;
+    sec("🔋 Estado ahora", [
+      ["Batería", bat ? (bat > 100 ? "Enchufada (USB)" : bat + " %") + (m.voltage ? " · " + m.voltage.toFixed(2) + " V" : "") : undefined],
+      ["Encendida hace", st.uptimeSeconds || m.uptimeSeconds ? dur(st.uptimeSeconds || m.uptimeSeconds) : undefined],
+      ["Uso del canal", pct(st.channelUtilization ?? m.channelUtilization), "Ocupación del aire que oye la radio (por encima de 25 % la malla va saturada)"],
+      ["Mi tiempo TX", pct(st.airUtilTx ?? m.airUtilTx), "Tiempo que esta radio pasa transmitiendo (última hora)"],
+      ["Nodos", st.numTotalNodes ? `${st.numOnlineNodes} activos de ${st.numTotalNodes}` : s.nodes.size ? s.nodes.size + " en la lista" : undefined],
+      ["Paquetes", st.numPacketsTx || st.numPacketsRx ? `enviados ${num(st.numPacketsTx)} · recibidos ${num(st.numPacketsRx)}` : undefined],
+      ["Errores / duplic.", st.numPacketsRx ? `${num(st.numPacketsRxBad)} malos · ${num(st.numRxDupe)} duplicados` : undefined],
+      ["Repetidos", st.numTxRelay != null && st.numPacketsTx ? `${num(st.numTxRelay)} retransmitidos · ${num(st.numTxRelayCanceled)} cancelados` : undefined],
+      ["Memoria libre", st.heapTotalBytes ? `${Math.round(st.heapFreeBytes / 1024)} de ${Math.round(st.heapTotalBytes / 1024)} KB` : undefined],
+      ["Hora de la radio", s.badClock ? "⚠️ Estaba mal (ya se le envió la del móvil)" : undefined],
+    ]);
+    const fq = l ? loraFreq(l, s.channels.get(0)?.name) : null;
+    sec("📻 LoRa", [
+      ["Región", l ? C.Config_LoRaConfig_RegionCode[l.region] : undefined],
+      ["Modo", l ? loraText(l) : undefined],
+      ["Frecuencia", fq ? (l.overrideFrequency ? "" : "≈ ") + fq.toFixed(3) + " MHz" + (l.frequencyOffset ? ` (desvío ${l.frequencyOffset} MHz)` : "") : undefined],
+      ["Potencia TX", l ? (l.txPower ? l.txPower + " dBm" : "máxima legal (por defecto)") : undefined],
+      ["Saltos máx.", l?.hopLimit],
+      ["Transmitir", l ? (l.txEnabled ? "Sí" : "⚠️ NO (radio solo escucha)") : undefined],
+      ["Amplificador RX", l?.sx126xRxBoostedGain ? "Sí" : undefined],
+      ["Desde/hacia MQTT", l ? `ignorar MQTT: ${yn(l.ignoreMqtt)} · permitir subir: ${yn(l.configOkToMqtt)}` : undefined],
+    ]);
+    sec("📶 Canales", [...s.channels.values()].sort((a, b) => a.index - b.index).map((c) => {
+      const raw = s.channelsRaw?.get(c.index)?.settings;
+      const k = raw?.psk?.length; const enc = !k ? "🔓 sin cifrar" : k === 1 ? (raw.psk[0] === 0 ? "🔓 sin cifrar" : "🔑 clave por defecto") : "🔒 AES-" + k * 8;
+      return [`${c.index}${c.role === 1 ? " · primario" : ""}`, `${c.name} · ${enc}${raw?.uplinkEnabled ? " · ⬆MQTT" : ""}${raw?.downlinkEnabled ? " · ⬇MQTT" : ""}`];
+    }));
+    const gm = pos ? C.Config_PositionConfig_GpsMode?.[pos.gpsMode] : undefined;
+    sec("📍 Posición", [
+      ["Coordenadas", me?.lat ? `${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.alt ? " · " + me.alt + " m" : ""}` : "sin posición"],
+      ["GPS", gm ? { ENABLED: "Activado", DISABLED: "Desactivado", NOT_PRESENT: "No tiene" }[gm] || gm : undefined],
+      ["Posición fija", pos?.fixedPosition ? "Sí" : undefined],
+      ["Envía posición", pos ? every(pos.positionBroadcastSecs) + (pos.positionBroadcastSmartEnabled ? " (inteligente)" : "") : undefined],
+    ]);
+    sec("⚙️ Dispositivo", [
+      ["Repetición", dev ? { ALL: "Todo", ALL_SKIP_DECODING: "Todo sin descifrar", LOCAL_ONLY: "Solo mis canales", KNOWN_ONLY: "Solo nodos conocidos", NONE: "Nada", CORE_PORTNUMS_ONLY: "Solo básicos" }[C.Config_DeviceConfig_RebroadcastMode[dev.rebroadcastMode]] : undefined],
+      ["Anuncia su nombre", dev ? every(dev.nodeInfoBroadcastSecs) : undefined],
+      ["Zona horaria", dev?.tzdef],
+      ["Sonido", dev?.buzzerMode != null ? ["Todo", "Silenciado", "Solo avisos", "Solo sistema"][dev.buzzerMode] : undefined],
+      ["Ahorro energía", pw ? yn(pw.isPowerSaving) : undefined],
+      ["Apagar sin USB", pw?.onBatteryShutdownAfterSecs ? "tras " + secs(pw.onBatteryShutdownAfterSecs) : undefined],
+      ["Pantalla", dsp ? (dsp.screenOnSecs ? "se apaga a los " + secs(dsp.screenOnSecs) : "se apaga por defecto") : undefined],
+      ["Bluetooth", bt ? (bt.enabled ? "Activo" : "Apagado") + (bt.mode === 1 ? " · PIN fijo" : bt.mode === 2 ? " · sin PIN" : " · PIN aleatorio") : undefined],
+      ["WiFi", net ? (net.wifiEnabled ? "Activo · " + (net.wifiSsid || "?") : "Apagado") : undefined],
+    ]);
+    const MODS = { mqtt: "MQTT", serial: "Serie", externalNotification: "Avisos externos", storeForward: "Guardar y reenviar", rangeTest: "Test de alcance", cannedMessage: "Mensajes rápidos", neighborInfo: "Vecinos", detectionSensor: "Sensor detección", paxcounter: "Contador personas", audio: "Audio", remoteHardware: "GPIO remoto", ambientLighting: "Luz ambiente" };
+    const on = Object.entries(MODS).filter(([k]) => mc[k]?.enabled || (k === "cannedMessage" && mc[k]?.enabled)).map(([, v]) => v);
+    const tel = mc.telemetry;
+    sec("🧩 Módulos", [
+      ["Activos", Object.keys(mc).length ? on.join(", ") || "ninguno" : undefined],
+      ["Telemetría", tel ? "dispositivo " + every(tel.deviceUpdateInterval) + (tel.environmentMeasurementEnabled ? " · ambiente " + every(tel.environmentUpdateInterval) : "") : undefined],
+    ]);
+    this.q(".radioInfo").innerHTML = G.map(([t, rows]) => `<tr class="rsec"><th colspan="2">${t}</th></tr>` + rows.map(([k, v, tip]) => `<tr${tip ? ` title="${esc(tip)}"` : ""}><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("")).join("");
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }
 
@@ -979,6 +1044,33 @@ export function loraText(l) {
     return "Personalizado" + (parts.length ? " (" + parts.join(", ") + ")" : "");
   }
   return PRESETS[l.modemPreset] || "preset " + l.modemPreset;
+}
+
+// Frecuencia aproximada como la calcula el firmware: inicio de banda + medio ancho + ranura * ancho.
+// La ranura sale de channelNum o, si es 0, del hash djb2 del nombre del canal primario.
+const BANDS = { US: [902, 928], EU_433: [433, 434], EU_868: [869.4, 869.65], CN: [470, 510], JP: [920.5, 923.5], ANZ: [915, 928], KR: [920, 923], TW: [920, 925], RU: [868.7, 869.2], IN: [865, 867], NZ_865: [864, 868], TH: [920, 925], LORA_24: [2400, 2483.5], UA_433: [433, 434.7], UA_868: [868, 868.6], MY_433: [433, 435], MY_919: [919, 924], SG_923: [917, 925], PH_433: [433, 434.7], PH_868: [868, 869.4], PH_915: [915, 918], ANZ_433: [433.05, 434.79] };
+const PRESET_BW = [250, 125, 125, 250, 250, 250, 250, 125, 500, 500];
+const PRESET_NAME = ["LongFast", "LongSlow", "VLongSlow", "MediumSlow", "MediumFast", "ShortSlow", "ShortFast", "LongMod", "ShortTurbo", "LongTurbo"];
+function loraFreq(l, chName) {
+  if (l.overrideFrequency) return l.overrideFrequency + (l.frequencyOffset || 0);
+  const band = BANDS[Protobuf.Config.Config_LoRaConfig_RegionCode[l.region]];
+  let bw = l.usePreset ? PRESET_BW[l.modemPreset] : l.bandwidth;
+  if (!band || !bw) return null;
+  if (!l.usePreset) bw = { 31: 31.25, 62: 62.5, 200: 203.125, 400: 406.25, 800: 812.5, 1600: 1625 }[bw] || bw;
+  const n = Math.floor((band[1] - band[0]) / (bw / 1000));
+  if (n < 1) return null;
+  let slot;
+  if (l.channelNum) slot = (l.channelNum - 1) % n;
+  else {
+    const name = chName && chName !== "General" ? chName : l.usePreset ? PRESET_NAME[l.modemPreset] || "" : "Custom";
+    let h = 5381; for (const ch of name) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+    slot = h % n;
+  }
+  return band[0] + bw / 2000 + slot * (bw / 1000) + (l.frequencyOffset || 0);
+}
+function dur(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 
 // Altura real visible (Android cambia la altura al mostrar/ocultar la barra de Chrome o el teclado).
