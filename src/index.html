@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0f1720">
 <title>Mesh LoRa</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +13,7 @@
 <style>
   :root { --bg:#0f1720; --panel:#17212c; --line:#253242; --text:#e6edf3; --mut:#8b9bb0; --acc:#38c172; --acc2:#2b8a57; --warn:#e3a008; --err:#e5534b; }
   * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin:0; height:100%; height:100dvh; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { display:flex; flex-direction:column; padding-bottom: env(safe-area-inset-bottom); }
   header.top { display:flex; align-items:center; gap:10px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
   header.top h1 { font-size:17px; margin:0; flex:1; white-space:nowrap; }
@@ -34,7 +34,20 @@
   #panels[data-count="2"] { grid-template-columns:1fr 1fr; }
   #panels[data-count="3"] { grid-template-columns:1fr 1fr 1fr; }
   #panels[data-count="4"] { grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }
-  @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:none; grid-auto-rows:minmax(85vh, 1fr); overflow:auto; } }
+  /* Móvil: una radio a la vez, con pestañas para cambiar (sin scroll anidado). */
+  #radioTabs { display:flex; gap:4px; padding:4px 6px; background:#05090d; overflow-x:auto; }
+  #radioTabs button { flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:7px 8px; border:2px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #radioTabs button i { width:10px; height:10px; border-radius:50%; flex:none; }
+  #radioTabs button.on { color:#fff; }
+  /* Con el teclado abierto (poca altura) se esconden las cabeceras para que se vea la caja de escribir. */
+  @media (max-height: 560px) and (max-width: 900px) {
+    header.top, .phead .selfstats, .phead .pkind, .chatTitle .kind { display:none !important; }
+    .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
+    .tabs button { padding-top:4px; padding-bottom:4px; }
+  }
+  @media (max-width: 600px) { header.top h1 small { display:none; } header.top h1 { font-size:16px; } }
+  @media (min-width: 901px) { #radioTabs { display:none !important; } }
+  @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:1fr; } #panels .panel.mhide { display:none; } }
   .panel { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg); border-top:3px solid var(--pc); }
   #panels:not([data-count="1"]) .panel { background:color-mix(in srgb, var(--pc) 16%, var(--bg)); border:3px solid var(--pc); border-top-width:4px; border-top-color:var(--pc); }
   #panels:not([data-count="1"]) .phead { background:color-mix(in srgb, var(--pc) 38%, var(--panel)); }
@@ -232,6 +245,7 @@
   </div>
 </header>
 
+<nav id="radioTabs" hidden></nav>
 <div id="panels" data-count="1"></div>
 
 <template id="panelTpl">

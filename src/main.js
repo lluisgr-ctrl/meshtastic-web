@@ -430,6 +430,7 @@ class Panel {
     const total = Object.values(this.state.unread).reduce((a, b) => a + b, 0);
     const b = this.q('.tabs [data-tab="chat"]');
     if (b) b.innerHTML = "💬 Mensajes" + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
+    if (app.panels.length > 1 && this._lastTabKey !== total + ":" + this.state.myNum) { this._lastTabKey = total + ":" + this.state.myNum; renderRadioTabs(); }
   }
 
   renderConvs() {
@@ -711,6 +712,7 @@ function addPanel() {
   if (app.panels.length >= MAX_PANELS) return;
   const p = new Panel();
   app.panels.push(p);
+  app.active = p;
   layout();
   return p;
 }
@@ -727,7 +729,27 @@ function layout() {
   const n = app.panels.length;
   $("#panels").dataset.count = n;
   $("#btnAdd").disabled = n >= MAX_PANELS;
+  if (!app.panels.includes(app.active)) app.active = app.panels[app.panels.length - 1];
+  renderRadioTabs();
   app.panels.forEach((p) => p.renderAll());
+}
+
+// En el móvil se ve una radio a la vez; estas pestañas (con el color de cada radio) cambian entre ellas.
+function renderRadioTabs() {
+  const nav = $("#radioTabs");
+  nav.hidden = app.panels.length < 2;
+  app.panels.forEach((p) => p.root.classList.toggle("mhide", app.panels.length > 1 && p !== app.active));
+  nav.innerHTML = "";
+  for (const p of app.panels) {
+    const b = document.createElement("button");
+    const unread = Object.values(p.state.unread).reduce((a, c) => a + c, 0);
+    b.className = p === app.active ? "on" : "";
+    b.style.borderColor = p.color;
+    if (p === app.active) b.style.background = `color-mix(in srgb, ${p.color} 45%, var(--panel))`;
+    b.innerHTML = `<i style="background:${p.color}"></i>${esc(p.state.myNum ? p.shortName(p.state.myNum) : "Radio " + (app.panels.indexOf(p) + 1))}${unread ? ` <span class="badge tabbadge">${unread}</span>` : ""}`;
+    b.onclick = () => { app.active = p; renderRadioTabs(); p.map?.invalidateSize(); };
+    nav.append(b);
+  }
 }
 
 function setMode(m) {
