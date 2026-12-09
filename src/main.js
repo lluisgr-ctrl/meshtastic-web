@@ -83,6 +83,7 @@ class Panel {
   setTab(t) {
     if (app.mode === "simple" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
+    if (t === "chat") delete this.state.unread[this.state.current];
     this.qa(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     this.qa(".view").forEach((v) => (v.hidden = v.dataset.view !== t));
     if (t === "config") Adv.renderConfig(this);
@@ -380,10 +381,21 @@ class Panel {
     const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
     if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
     for (const k of dmKeys) items.push({ key: k, label: "@ " + this.nodeName(Number(k.slice(3))) });
+    // La conversación con el mensaje más reciente, primero (a la izquierda / arriba).
+    const lastT = (k) => { const l = s.convs[k]; return l?.length ? l[l.length - 1].time || 0 : 0; };
+    items.forEach((it, i) => (it.i = i));
+    items.sort((a, b) => lastT(b.key) - lastT(a.key) || a.i - b.i);
     return items;
   }
 
+  renderChatBadge() {
+    const total = Object.values(this.state.unread).reduce((a, b) => a + b, 0);
+    const b = this.q('.tabs [data-tab="chat"]');
+    if (b) b.innerHTML = "💬 Mensajes" + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
+  }
+
   renderConvs() {
+    this.renderChatBadge();
     const el = this.q(".convs");
     el.innerHTML = "";
     for (const c of this.convList()) {

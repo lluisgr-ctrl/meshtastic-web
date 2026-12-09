@@ -70,6 +70,8 @@
   .conv { text-align:left; background:transparent; border-color:transparent; display:flex; justify-content:space-between; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; gap:4px; padding:3px 8px; font-size:13px; border-radius:5px; color:var(--mut); }
   .conv:hover { color:var(--text); }
   .conv.on { background:#203041; border-color:var(--line); color:var(--text); font-weight:600; }
+  .badge.tabbadge { background:#e5534b; color:#fff; font-size:11px; animation:pulse 1.6s ease-in-out 3; }
+  @keyframes pulse { 50% { transform:scale(1.25); } }
   .badge { background:var(--acc); color:#06140c; border-radius:8px; font-size:10px; padding:0 5px; font-weight:700; line-height:15px; }
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; }
   .chatTitle { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:5px 10px; font-size:13px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--pc) 12%, var(--panel)); }
