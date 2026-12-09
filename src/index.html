@@ -21,6 +21,9 @@
   header.top h1 { font-size:17px; margin:0; flex:1; white-space:nowrap; }
   .mode { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .mode button { border:0; border-radius:0; background:transparent; color:var(--mut); padding:6px 12px; }
+  .moreopts { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--mut); white-space:nowrap; cursor:pointer; }
+  .moreopts input { margin:0; }
+  body:not(.showmodes) .mode { display:none; }
   .mode button.on { background:var(--acc); color:#06140c; font-weight:600; }
   button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#203041; color:var(--text); border-radius:8px; padding:8px 14px; }
   button:disabled { opacity:.4; cursor:not-allowed; }
@@ -248,7 +251,7 @@
   .rreq code { word-break:break-all; }
   .check { display:flex; gap:6px; align-items:center; }
   .adv { display:none !important; }
-  /* Modo Fácil: solo conectar, leer y escribir. Letra y botones grandes. */
+  /* Modo Basic: solo conectar, leer y escribir. Letra y botones grandes. */
   .onlyeasy { display:none; }
   body.easy .onlyeasy { display:inline; } body.easy .noeasy { display:none !important; }
   body.easy #btnAdd, body.easy .selfstats, body.easy .btnReconn, body.easy .btnUsb, body.easy .btnDemo, body.easy .support,
@@ -288,8 +291,9 @@
   <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v__VERSION__</small></h1>
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
   <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
+  <label class="moreopts" title="Muestra los modos Simple y Advanced (se recuerda)"><input type="checkbox" id="chkModes"> Más opciones</label>
   <div class="mode" role="group" aria-label="Modo">
-    <button id="btnEasy" title="Lo mínimo: conectar, leer y escribir mensajes">Fácil</button>
+    <button id="btnEasy" title="Lo mínimo: conectar, leer y escribir mensajes">Basic</button>
     <button id="btnSimple" class="on">Simple</button>
     <button id="btnAdvanced">Advanced</button>
   </div>

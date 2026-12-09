@@ -15,7 +15,9 @@ const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
 const COLORS = ["#22c55e", "#f97316", "#a855f7", "#06b6d4"];
 const MAX_PANELS = 4;
 const ADV_TABS = new Set(["map", "telemetry", "config", "packets", "remote"]);
-const app = { mode: localStorage.getItem("mesh.mode") || "simple", panels: [] };
+// Por defecto, modo Basic. Simple/Advanced solo aparecen si se marca "Más opciones" (se recuerda).
+const showModes = localStorage.getItem("mesh.showModes") === "1";
+const app = { mode: showModes ? localStorage.getItem("mesh.mode") || "simple" : "easy", panels: [] };
 const $ = (s) => document.querySelector(s);
 
 // =====================================================================
@@ -1106,7 +1108,7 @@ function renderRadioTabs() {
 
 function setMode(m) {
   app.mode = m;
-  localStorage.setItem("mesh.mode", m);
+  if (document.body.classList.contains("showmodes")) localStorage.setItem("mesh.mode", m);
   document.body.classList.toggle("advanced", m === "advanced");
   document.body.classList.toggle("easy", m === "easy");
   $("#btnEasy").classList.toggle("on", m === "easy");
@@ -1116,6 +1118,14 @@ function setMode(m) {
 }
 
 $("#btnEasy").onclick = () => setMode("easy");
+document.body.classList.toggle("showmodes", showModes);
+$("#chkModes").checked = showModes;
+$("#chkModes").onchange = (e) => {
+  const on = e.target.checked;
+  localStorage.setItem("mesh.showModes", on ? "1" : "0");
+  document.body.classList.toggle("showmodes", on);
+  setMode(on ? localStorage.getItem("mesh.mode") || "simple" : "easy");
+};
 $("#btnSimple").onclick = () => setMode("simple");
 $("#btnAdvanced").onclick = () => setMode("advanced");
 $("#btnAdd").onclick = addPanel;
