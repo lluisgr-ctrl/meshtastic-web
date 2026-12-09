@@ -860,3 +860,14 @@ export function loraText(l) {
   }
   return PRESETS[l.modemPreset] || "preset " + l.modemPreset;
 }
+
+// Altura real visible (Android cambia la altura al mostrar/ocultar la barra de Chrome o el teclado).
+function fitHeight() {
+  const h = window.visualViewport?.height || window.innerHeight;
+  document.documentElement.style.setProperty("--appH", Math.round(h) + "px");
+  window.scrollTo(0, 0);
+}
+fitHeight();
+window.visualViewport?.addEventListener("resize", fitHeight);
+window.addEventListener("resize", fitHeight);
+window.addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
