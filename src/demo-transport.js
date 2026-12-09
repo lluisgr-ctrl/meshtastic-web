@@ -57,12 +57,12 @@ export class DemoTransport {
         position: { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7) },
         deviceMetrics: { batteryLevel: n.bat },
         snr: n.snr, hopsAway: n.hops, isFavorite: n.num === 0x0badc0de,
-        lastHeard: Math.trunc(Date.now() / 1000) - Math.floor(Math.random() * 900),
+        lastHeard: this._clk() - Math.floor(Math.random() * 900),
       } } });
     }
     // Nodos antiguos (inactivos) para probar el filtro
     for (const [num, name, sn, ago, mqtt] of [[0x0abc0001, "Nodo Viejo Sur", "VSUR", 3 * 86400, false], [0x0abc0002, "Gateway MQTT", "GWMQ", 1800, true]]) {
-      this._emit({ payloadVariant: { case: "nodeInfo", value: { num, user: { longName: name, shortName: sn, hwModel: 9 }, lastHeard: Math.trunc(Date.now() / 1000) - ago, snr: -14.5, hopsAway: 4, viaMqtt: mqtt } } });
+      this._emit({ payloadVariant: { case: "nodeInfo", value: { num, user: { longName: name, shortName: sn, hwModel: 9 }, lastHeard: this._clk() - ago, snr: -14.5, hopsAway: 4, viaMqtt: mqtt } } });
     }
     this._emit({ payloadVariant: { case: "metadata", value: { firmwareVersion: "2.6.11.demo", hwModel: 43 } } });
     for (const f of Protobuf.Config.ConfigSchema.oneofs[0].fields) {
@@ -102,6 +102,9 @@ export class DemoTransport {
       payloadVariant: { case: "decoded", value: { portnum: 1, payload: new TextEncoder().encode(FAKE_LINES[Math.floor(Math.random() * FAKE_LINES.length)]) } },
     } } });
   }
+
+  // Reloj de la radio simulada; con localStorage mesh.demoBadClock=1 imita una radio sin hora (segundos desde el arranque).
+  _clk() { return localStorage.getItem("mesh.demoBadClock") ? 900000 : Math.trunc(Date.now() / 1000); }
 
   // Simula un nodo remoto que acepta administración (tiene nuestra clave como admin).
   _remoteAdmin(p) {

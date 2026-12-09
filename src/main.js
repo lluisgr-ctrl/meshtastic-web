@@ -64,6 +64,7 @@ class Panel {
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => this.disconnect();
     this.q(".btnReconn").onclick = () => this.reconnectNow();
+    pullToReconnect(this);
     this.q(".nodeRefresh").onclick = async () => {
       const s = this.state;
       if (!this.ready()) return this.toast("Espera a que la radio esté Lista");
@@ -181,7 +182,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
-      if (st === 7) Rem.rememberMyRadio(this);
+      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -196,9 +197,19 @@ class Panel {
       if (n.position) Object.assign(node, posFields(n.position));
       if (n.deviceMetrics?.batteryLevel) node.battery = n.deviceMetrics.batteryLevel;
       if (n.num === s.myNum && n.deviceMetrics) s.selfMetrics = n.deviceMetrics;
-      if (n.lastHeard) node.lastHeard = n.lastHeard * 1000;
-      if (n.snr) node.snr = n.snr;
-      if (n.hopsAway !== undefined) node.hops = n.hopsAway;
+      // La radio puede tener una hora mala (sin GPS ni hora del móvil): solo se aceptan fechas creíbles,
+      // y nunca se pisa un dato más reciente que ya teníamos.
+      const lh = n.lastHeard * 1000;
+      const plausible = lh > Date.UTC(2023, 0, 1) && lh < Date.now() + 3600e3;
+      if (n.lastHeard && !plausible) { node.rawLH = n.lastHeard; s.badClock = true; }
+      if (n.lastHeard && plausible && lh >= (node.lastHeard || 0)) {
+        node.lastHeard = lh;
+        if (n.snr) node.snr = n.snr;
+        if (n.hopsAway !== undefined) node.hops = n.hopsAway;
+      } else if (!node.lastHeard) {
+        if (n.snr) node.snr = n.snr;
+        if (n.hopsAway !== undefined) node.hops = n.hopsAway;
+      }
       node.viaMqtt = n.viaMqtt;
       node.fav = !!n.isFavorite;
       this.renderSoon();
@@ -217,7 +228,8 @@ class Panel {
       if (s.rxInfo.size > 300) s.rxInfo.delete(s.rxInfo.keys().next().value);
       if (p.rxSnr || p.rxRssi) s.lastRx = { snr: p.rxSnr, rssi: p.rxRssi, from: p.from, t: Date.now(), mqtt: p.viaMqtt };
       const node = this.getNode(p.from);
-      node.lastHeard = Date.now();
+      node.lastHeard = Date.now(); node.live = true;
+      if (s.badClock && p.rxTime > 1e5 && p.rxTime * 1000 < Date.UTC(2023, 0, 1)) s.clockOffset = Date.now() - p.rxTime * 1000;
       if (p.rxSnr) node.snr = p.rxSnr;
       if (p.rxRssi) node.rssi = p.rxRssi;
       if (p.hopStart) node.hops = p.hopStart - p.hopLimit;
@@ -257,6 +269,18 @@ class Panel {
     try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
     s.device = null; s.transport = null; s.status = 2;
     this.renderAll();
+  }
+
+  // Pasa la hora del móvil a la radio (como hace la app oficial). Sin esto, una radio sin GPS
+  // no sabe la hora y marca mal cuándo se oyó cada nodo.
+  async syncTime() {
+    const s = this.state;
+    if (s.kind === "demo" || !s.device) return;
+    try {
+      const admin = create(Protobuf.Admin.AdminMessageSchema, { payloadVariant: { case: "setTimeOnly", value: Math.floor(Date.now() / 1000) } });
+      await s.device.sendPacket(toBinary(Protobuf.Admin.AdminMessageSchema, admin), Protobuf.Portnums.PortNum.ADMIN_APP, "self");
+      this.addLog("Hora del móvil enviada a la radio");
+    } catch (e) { this.addLog("No se pudo poner la hora en la radio"); }
   }
 
   // Botón Reconectar: vuelve a conectar la misma radio (sin elegirla otra vez).
@@ -439,8 +463,20 @@ class Panel {
     requestAnimationFrame(() => { this.renderPending = false; this.renderAll(); });
   }
 
+  // Radio con la hora mal (p. ej. T-Deck sin GPS): sus "visto por última vez" van contados desde que
+  // se encendió. Se traducen a hora real con el desfase estimado; sin esto casi todos los nodos
+  // parecían antiguos y el filtro "activos" los escondía.
+  applyClock() {
+    const s = this.state;
+    if (!s.badClock) return;
+    let base = s.clockOffset;
+    if (base === undefined) { let max = 0; for (const n of s.nodes.values()) if (n.rawLH > max) max = n.rawLH; base = Date.now() - max * 1000; }
+    for (const n of s.nodes.values()) if (n.rawLH && !n.live) n.lastHeard = Math.min(Date.now(), n.rawLH * 1000 + base);
+  }
+
   renderAll() {
     const s = this.state;
+    this.applyClock();
     const st = this.q(".status");
     st.textContent = (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
     st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
@@ -590,7 +626,7 @@ class Panel {
     const s = this.state;
     const el = this.q(".nodes");
     const { list: nodes, total } = this.visibleNodes();
-    this.q(".nodeShown").textContent = total ? `${nodes.length} de ${total}` : "";
+    this.q(".nodeShown").textContent = total ? `${nodes.length}/${total}` : "";
     el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? "Ningún nodo coincide con el filtro." : "Esperando nodos…"}</p>`;
     for (const n of nodes) {
       const card = document.createElement("div");
@@ -969,4 +1005,29 @@ async function notify(title, body) {
     if (reg) return reg.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: "mesh-msg", renotify: true });
     new Notification(title, { body });
   } catch {}
+}
+
+// Deslizar hacia abajo desde arriba del todo (tipo cortinilla) = reconectar la radio.
+function pullToReconnect(panel) {
+  const area = panel.q(".views");
+  const tip = document.createElement("div");
+  tip.className = "pulltip";
+  panel.root.append(tip);
+  let y0 = null, dy = 0;
+  const atTop = (el) => { for (let e = el; e && e !== area; e = e.parentElement) if (e.scrollTop > 0) return false; return true; };
+  area.addEventListener("touchstart", (e) => { y0 = e.touches.length === 1 && atTop(e.target) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  area.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy < 10) { tip.style.opacity = 0; return; }
+    const ready = dy > 110;
+    tip.textContent = ready ? "↻ Suelta para reconectar" : "↓ Desliza para reconectar";
+    tip.className = "pulltip" + (ready ? " ready" : "");
+    tip.style.opacity = Math.min(1, dy / 110);
+    tip.style.transform = `translate(-50%, ${Math.min(dy, 140) / 2}px)`;
+  }, { passive: true });
+  area.addEventListener("touchend", () => {
+    if (y0 !== null && dy > 110) panel.reconnectNow();
+    y0 = null; dy = 0; tip.style.opacity = 0; tip.style.transform = "translate(-50%, 0)";
+  });
 }

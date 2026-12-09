@@ -119,8 +119,10 @@
   .avatar.fresh { background:var(--acc2); }
   .ninfo { display:flex; flex-direction:column; min-width:0; } .ninfo small { color:var(--mut); overflow:hidden; text-overflow:ellipsis; }
   .ndet { font-size:12px; color:var(--mut); margin-top:8px; } .ndet a { color:#7cc4ff; }
-  .nodebar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:8px; font-size:14px; }
-  .nodebar input { flex:1; min-width:140px; max-width:240px; }
+  .nodebar { display:flex; gap:5px; flex-wrap:nowrap; align-items:center; margin-bottom:6px; font-size:13px; }
+  .nodebar input { flex:1 1 auto; min-width:60px; max-width:240px; padding:4px 8px; }
+  .nodebar select { flex:none; width:auto; padding:4px 4px; font-size:13px; }
+  .nodebar .nodeShown { white-space:nowrap; font-size:12px; } @media (max-width:600px){ .nodebar .nodeShown{display:none} .nodebar select{max-width:76px;padding:4px 2px} .nodebar input{min-width:50px} } .nodebar .nodeRefresh { flex:none; padding:4px 8px; }
   .node.stale { opacity:.6; }
   .nodes .node.r-ok { border-left:5px solid #22c55e; } .nodes .node.r-maybe { border-left:5px solid #e3a008; } .nodes .node.r-no { border-left:5px solid #e5534b; }
   .reach { font-weight:700; white-space:nowrap; } .reach.ok { color:#5ee08f; } .reach.maybe { color:#f2c14e; } .reach.no { color:#ff8a80; }
@@ -152,6 +154,7 @@
   .nact .msgbtn { white-space:nowrap; padding:5px 8px; font-weight:600; background:#24513a; border-color:#2f8f5a; }
   .nact .tiny { flex:none; padding:3px 4px; font-size:11px; color:var(--mut); }
   .nact .tiny:hover { color:var(--text); }
+  @media (max-width:600px){ .nact{width:128px} .nact .tiny{padding:3px 2px;font-size:10px} }
 
   /* Radio */
   table { border-collapse:collapse; width:100%; }
@@ -230,6 +233,8 @@
   .check { display:flex; gap:6px; align-items:center; }
   .adv { display:none !important; }
   body.advanced .adv { display:revert !important; }
+  .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:#203041; border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
+  .pulltip.ready { background:var(--pc); color:#06140c; }
   .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:#2a3a4c; border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:999; max-width:90%; text-align:center; }
   .panel .leaflet-container { background:#0a1017; }
 
@@ -310,15 +315,15 @@
 
     <section class="view scroll" data-view="nodes" hidden>
       <div class="nodebar">
-        <label>Mostrar <select class="nodeFilter">
-          <option value="1">Activos última hora</option><option value="2">Activos últimas 2 h</option><option value="24">Activos últimas 24 h</option><option value="0">Todos (incluye inactivos)</option><option value="fav">Solo favoritos</option>
-        </select></label>
-        <label>Ordenar <select class="nodeSort">
-          <option value="recent">Más recientes</option><option value="signal">Mejor señal</option><option value="hops">Menos saltos</option><option value="name">Nombre</option>
-        </select></label>
-        <input class="nodeSearch" placeholder="Buscar nombre o ID">
+        <input class="nodeSearch" placeholder="🔎 Buscar">
+        <select class="nodeFilter" title="Qué nodos mostrar">
+          <option value="1">👁 1 h</option><option value="2">👁 2 h</option><option value="24">👁 24 h</option><option value="0">👁 Todos</option><option value="fav">★ Fav</option>
+        </select>
+        <select class="nodeSort" title="Ordenar por">
+          <option value="recent">↕ Rec.</option><option value="signal">↕ Señal</option><option value="hops">↕ Saltos</option><option value="name">↕ Nombre</option>
+        </select>
         <span class="nodeShown mut"></span>
-        <button class="small nodeRefresh" title="Vuelve a pedir a la radio la lista completa de nodos">🔄 Actualizar</button>
+        <button class="small nodeRefresh" title="Vuelve a pedir a la radio la lista completa de nodos">🔄</button>
       </div>
       <div class="nodes"></div>
     </section>
