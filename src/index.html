@@ -36,6 +36,7 @@
   #panels[data-count="3"] { grid-template-columns:1fr 1fr 1fr; }
   #panels[data-count="4"] { grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }
   /* Móvil: una radio a la vez, con pestañas para cambiar (sin scroll anidado). */
+  #radioTabs[hidden] { display:none !important; }
   #radioTabs { display:flex; gap:4px; padding:4px 6px; background:#05090d; overflow-x:auto; }
   #radioTabs button { flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:7px 8px; border:2px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #radioTabs button i { width:10px; height:10px; border-radius:50%; flex:none; }
@@ -91,6 +92,7 @@
   .chatTitle { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:5px 10px; font-size:13px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--pc) 12%, var(--panel)); }
   .chatTitle .me { font-weight:700; color:var(--pc); white-space:nowrap; }
   .chatTitle .to { font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chatTitle .clearConv { margin-left:auto; padding:2px 8px; font-size:12px; }
   .chatTitle .kind { font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:4px; padding:0 5px; }
   .messages { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:12px; display:flex; flex-direction:column; gap:8px; }
   .msg { max-width:80%; padding:8px 11px; border-radius:12px; background:var(--panel); border:1px solid var(--line); word-wrap:break-word; white-space:pre-wrap; }

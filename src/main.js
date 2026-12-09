@@ -68,6 +68,14 @@ class Panel {
     this.q(".statsAll").onclick = () => this.sendStats(null);
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
+    this.q(".chatTitle").onclick = (e) => {
+      if (!e.target.closest(".clearConv")) return;
+      const s = this.state, label = this.convList().find((c) => c.key === s.current)?.label || "esta conversación";
+      if (!s.convs[s.current]?.length) return this.toast("No hay mensajes que borrar");
+      if (!confirm(`¿Borrar los mensajes de ${label}? Solo se borran en esta app, no en la radio ni en los demás.`)) return;
+      delete s.convs[s.current]; delete s.unread[s.current];
+      saveMessages(this); this.renderAll(); this.toast("Conversación limpiada");
+    };
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { this.state.convs = {}; saveMessages(this); this.renderAll(); } };
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
@@ -485,7 +493,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span>`;
+      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹</button>`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = s.status !== 7;
