@@ -426,7 +426,15 @@ class Panel {
       box.append(div);
     }
     if (atBottom || list.length < 3) box.scrollTop = box.scrollHeight;
-    this.q(".chatTitle").textContent = this.convList().find((c) => c.key === s.current)?.label || "";
+    {
+      const [t, v] = s.current.split(":");
+      const me = s.myNum ? this.nodeName(s.myNum) : "mi radio";
+      const ch = t === "ch" ? s.channels.get(Number(v)) : null;
+      const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
+      const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
+      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span>`;
+      this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
+    }
     this.q(".sendBtn").disabled = s.status !== 7;
     this.q(".statsAll").disabled = s.status !== 7;
   }
