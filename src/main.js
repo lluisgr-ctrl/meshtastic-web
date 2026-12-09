@@ -860,6 +860,12 @@ function fixBle(t, log) {
   const read0 = rd.readValue.bind(rd), write0 = wr.writeValue.bind(wr);
   rd.readValue = () => serial(() => read0());
   wr.writeValue = (v) => serial(() => write0(v));
+  // Android a veces corta el Bluetooth sin avisar: si la conexión real ya no está, se marca desconectado
+  // (y se intenta reconectar) en vez de seguir mostrando "conectado".
+  const watch = setInterval(() => {
+    if (t.closingByUser || t.lastStatus === 2) return clearInterval(watch);
+    if (!t.gattServer?.connected) { log("Bluetooth: la conexión real se había perdido"); clearInterval(watch); t.emitStatus(2, "gatt-disconnected"); }
+  }, 3000);
   const orig = t.readFromRadio.bind(t);
   let again = false;
   t.readFromRadio = async function () {
