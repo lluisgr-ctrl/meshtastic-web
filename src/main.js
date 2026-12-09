@@ -665,3 +665,18 @@ function distKm(la1, lo1, la2, lo2) {
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(h));
 }
+
+// ---------- PWA: instalar como app y funcionar sin conexión ----------
+if ("serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("#btnInstall").hidden = false; });
+window.addEventListener("appinstalled", () => { installEvt = null; $("#btnInstall").hidden = true; });
+$("#btnInstall").onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null;
+  $("#btnInstall").hidden = true;
+};
