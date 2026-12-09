@@ -566,7 +566,7 @@ class Panel {
       ["Hardware", me?.hwModel ? (HW_MODELS[me.hwModel] || Protobuf.Mesh.HardwareModel[me.hwModel]) : "—"],
       ["Firmware", s.firmware || "—"],
       ["Región", s.lora ? C.Config_LoRaConfig_RegionCode[s.lora.region] : "—"],
-      ["Preset", s.lora ? C.Config_LoRaConfig_ModemPreset[s.lora.modemPreset] : "—"],
+      ["Modo LoRa", s.lora ? loraText(s.lora) : "—"],
       ["Batería", me?.battery ? (me.battery > 100 ? "USB" : me.battery + "%") : "—"],
       ["Canales", [...s.channels.values()].map((c) => `${c.index}: ${c.name}${c.role === 1 ? " (primario)" : ""}`).join(", ") || "—"],
     ];
@@ -819,3 +819,14 @@ document.addEventListener("visibilitychange", () => {
   updateWakeLock();
   if (!document.hidden) for (const p of app.panels) if (p.bleDev && !p.state.device) { p.retries = 0; p.reconnect(); }
 });
+
+// Preset LoRa legible. Si la radio usa ajustes propios (usePreset = false), el campo preset vale 0
+// (LONG_FAST) por defecto aunque no se use: entonces se muestran los ajustes reales.
+const PRESETS = ["LONG_FAST", "LONG_SLOW", "VERY_LONG_SLOW", "MEDIUM_SLOW", "MEDIUM_FAST", "SHORT_SLOW", "SHORT_FAST", "LONG_MODERATE", "SHORT_TURBO", "LONG_TURBO", "LITE_FAST", "LITE_SLOW", "NARROW_FAST", "NARROW_SLOW", "TINY_FAST", "TINY_SLOW", "MEDIUM_TURBO"];
+export function loraText(l) {
+  if (!l.usePreset) {
+    const parts = [l.bandwidth ? "BW " + l.bandwidth + " kHz" : "", l.spreadFactor ? "SF " + l.spreadFactor : "", l.codingRate ? "CR 4/" + l.codingRate : "", l.overrideFrequency ? l.overrideFrequency.toFixed(3) + " MHz" : l.channelNum ? "slot " + l.channelNum : ""].filter(Boolean);
+    return "Personalizado" + (parts.length ? " (" + parts.join(", ") + ")" : "");
+  }
+  return PRESETS[l.modemPreset] || "preset " + l.modemPreset;
+}

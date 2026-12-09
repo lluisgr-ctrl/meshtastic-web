@@ -272,7 +272,7 @@ function syncQset(el, r) {
   QSET.forEach((q, i) => {
     const sel = el.querySelector(`[data-qsel="${i}"]`), btn = el.querySelector(`[data-qset="${i}"]`), info = sel.parentElement.querySelector("small");
     const cur = q.cur(r), known = cur !== undefined;
-    const curTxt = known ? q.opts.find(([v]) => String(v) === String(cur))?.[1] ?? String(cur) : null;
+    const curTxt = known ? q.opts.find(([v]) => String(v) === String(cur))?.[1] ?? (cur === "custom" ? "Personalizado (BW/SF propios)" : String(cur)) : null;
     sel.options[0].hidden = known;
     if (known && !sel.dataset.touched) sel.value = q.opts.some(([v]) => String(v) === String(cur)) ? String(cur) : "";
     if (known && sel.value === "" && !q.opts.some(([v]) => String(v) === String(cur))) sel.options[0].textContent = "Otro: " + curTxt;
