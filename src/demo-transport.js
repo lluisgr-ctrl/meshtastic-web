@@ -1,0 +1,169 @@
+// Transporte simulado: imita una radio Meshtastic para probar la app sin hardware.
+// Habla el mismo protocolo (protobufs FromRadio/ToRadio) que una radio real.
+import { create, toBinary, fromBinary } from "@bufbuild/protobuf";
+import { Protobuf } from "@meshtastic/core";
+
+const M = Protobuf.Mesh;
+const BROADCAST = 0xffffffff;
+let demoCount = 0;
+const FAKE_NODES = [
+  { num: 0x0badc0de, longName: "Base Montaña", shortName: "BASE", hw: 9, lat: 40.4168, lon: -3.7038, bat: 87, snr: 6.5, hops: 0 },
+  { num: 0x12345678, longName: "Coche Luis", shortName: "COCH", hw: 43, lat: 40.43, lon: -3.69, bat: 54, snr: -3.25, hops: 1 },
+  { num: 0x0f00ba12, longName: "Repetidor Norte", shortName: "RPN", hw: 4, lat: 40.5, lon: -3.65, bat: 101, snr: -9, hops: 2 },
+];
+const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍"];
+
+export class DemoTransport {
+  constructor() {
+    this._closed = false;
+    this.n = ++demoCount;
+    this.pubKey = crypto.getRandomValues(new Uint8Array(32));
+    this.myNum = 0x1a2b3c40 + this.n;
+    this.fromDevice = new ReadableStream({
+      start: (c) => {
+        this._ctl = c;
+        c.enqueue({ type: "status", data: { status: 5 } }); // DeviceConnected
+      },
+    });
+    this.toDevice = new WritableStream({ write: (chunk) => this._onToRadio(chunk) });
+  }
+
+  _emit(fromRadio) {
+    if (this._closed) return;
+    this._ctl.enqueue({ type: "packet", data: toBinary(M.FromRadioSchema, create(M.FromRadioSchema, fromRadio)) });
+  }
+
+  _onToRadio(bytes) {
+    const msg = fromBinary(M.ToRadioSchema, bytes);
+    if (msg.payloadVariant.case === "wantConfigId") {
+      setTimeout(() => this._sendConfig(msg.payloadVariant.value), 300);
+    } else if (msg.payloadVariant.case === "packet") {
+      const p = msg.payloadVariant.value;
+      if (p.payloadVariant.case === "decoded" && p.to !== this.myNum && p.to !== BROADCAST) {
+        if (p.payloadVariant.value.portnum === 6) setTimeout(() => this._remoteAdmin(p), 1200);
+        if (p.payloadVariant.value.portnum === 2) setTimeout(() => this._remoteHw(p), 1000);
+      }
+      setTimeout(() => this._ack(p), 700 + Math.random() * 800);
+    }
+  }
+
+  _sendConfig(configId) {
+    this._emit({ payloadVariant: { case: "myInfo", value: { myNodeNum: this.myNum } } });
+    const me = { num: this.myNum, longName: "Mi radio demo " + this.n, shortName: "YO" + this.n, hw: 43, lat: 40.42, lon: -3.7, bat: 92, snr: 0, hops: 0 };
+    for (const n of [me, ...FAKE_NODES]) {
+      this._emit({ payloadVariant: { case: "nodeInfo", value: {
+        num: n.num,
+        user: { id: "!" + n.num.toString(16).padStart(8, "0"), longName: n.longName, shortName: n.shortName, hwModel: n.hw },
+        position: { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7) },
+        deviceMetrics: { batteryLevel: n.bat },
+        snr: n.snr, hopsAway: n.hops, isFavorite: n.num === 0x0badc0de,
+        lastHeard: Math.trunc(Date.now() / 1000) - Math.floor(Math.random() * 900),
+      } } });
+    }
+    // Nodos antiguos (inactivos) para probar el filtro
+    for (const [num, name, sn, ago, mqtt] of [[0x0abc0001, "Nodo Viejo Sur", "VSUR", 3 * 86400, false], [0x0abc0002, "Gateway MQTT", "GWMQ", 1800, true]]) {
+      this._emit({ payloadVariant: { case: "nodeInfo", value: { num, user: { longName: name, shortName: sn, hwModel: 9 }, lastHeard: Math.trunc(Date.now() / 1000) - ago, snr: -14.5, hopsAway: 4, viaMqtt: mqtt } } });
+    }
+    this._emit({ payloadVariant: { case: "metadata", value: { firmwareVersion: "2.6.11.demo", hwModel: 43 } } });
+    for (const f of Protobuf.Config.ConfigSchema.oneofs[0].fields) {
+      const value = f.localName === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : f.localName === "device" ? { nodeInfoBroadcastSecs: 10800 } : f.localName === "security" ? { publicKey: this.pubKey } : {};
+      this._emit({ payloadVariant: { case: "config", value: { payloadVariant: { case: f.localName, value: create(f.message, value) } } } });
+    }
+    for (const f of Protobuf.ModuleConfig.ModuleConfigSchema.oneofs[0].fields) {
+      const value = f.localName === "mqtt" ? { address: "mqtt.meshtastic.org", username: "meshdev", root: "msh/EU_868" } : f.localName === "telemetry" ? { deviceUpdateInterval: 1800 } : {};
+      this._emit({ payloadVariant: { case: "moduleConfig", value: { payloadVariant: { case: f.localName, value: create(f.message, value) } } } });
+    }
+    this._emit({ payloadVariant: { case: "channel", value: { index: 0, role: 1, settings: { name: "" } } } });
+    this._emit({ payloadVariant: { case: "channel", value: { index: 1, role: 2, settings: { name: "Familia" } } } });
+    this._emit({ payloadVariant: { case: "configCompleteId", value: configId } });
+    this._timer = setInterval(() => this._fakeIncoming(), 15000);
+    this._timer2 = setInterval(() => this._fakeTelemetry(), 4000);
+    for (let i = 0; i < 4; i++) this._fakeTelemetry();
+    this._selfTelemetry();
+    setTimeout(() => this._fakeIncoming(), 2500);
+  }
+
+  _ack(p) {
+    if (!p.wantAck) return;
+    const unreachable = p.to === 0x0abc0001; // "Nodo Viejo Sur" nunca responde (MAX_RETRANSMIT)
+    const routing = toBinary(M.RoutingSchema, create(M.RoutingSchema, { variant: { case: "errorReason", value: unreachable ? M.Routing_Error.MAX_RETRANSMIT : 0 } }));
+    this._emit({ payloadVariant: { case: "packet", value: {
+      from: p.to === BROADCAST || unreachable ? this.myNum : p.to, to: this.myNum, id: rand(), channel: p.channel,
+      payloadVariant: { case: "decoded", value: { portnum: 5, payload: routing, requestId: p.id } },
+    } } });
+  }
+
+  _fakeIncoming() {
+    const n = FAKE_NODES[Math.floor(Math.random() * FAKE_NODES.length)];
+    const direct = Math.random() < 0.3;
+    this._emit({ payloadVariant: { case: "packet", value: {
+      from: n.num, to: direct ? this.myNum : BROADCAST, id: rand(), channel: 0,
+      rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr + (Math.random() * 2 - 1), hopStart: 3, hopLimit: 3 - n.hops,
+      payloadVariant: { case: "decoded", value: { portnum: 1, payload: new TextEncoder().encode(FAKE_LINES[Math.floor(Math.random() * FAKE_LINES.length)]) } },
+    } } });
+  }
+
+  // Simula un nodo remoto que acepta administración (tiene nuestra clave como admin).
+  _remoteAdmin(p) {
+    const A = Protobuf.Admin;
+    const req = fromBinary(A.AdminMessageSchema, p.payloadVariant.value.payload);
+    const n = FAKE_NODES.find((x) => x.num === p.to);
+    if (!n) return;
+    const C = Protobuf.Config.ConfigSchema.oneofs[0].fields, Mo = Protobuf.ModuleConfig.ModuleConfigSchema.oneofs[0].fields;
+    let resp = null;
+    const v = req.payloadVariant;
+    if (v.case === "getDeviceMetadataRequest") resp = { case: "getDeviceMetadataResponse", value: { firmwareVersion: "2.6.10.demo", hwModel: n.hw, role: 0 } };
+    else if (v.case === "getOwnerRequest") resp = { case: "getOwnerResponse", value: { id: "!" + n.num.toString(16).padStart(8, "0"), longName: n.longName, shortName: n.shortName, hwModel: n.hw } };
+    n.rcfg ||= {}; n.rmod ||= {};
+    if (v.case === "storeUiConfig") n.rui = v.value;
+    else if (v.case === "getUiConfigRequest") resp = { case: "getUiConfigResponse", value: n.rui || { alertEnabled: true, bannerEnabled: true } };
+    else if (v.case === "setConfig") n.rcfg[v.value.payloadVariant.case] = v.value.payloadVariant.value;
+    else if (v.case === "setModuleConfig") n.rmod[v.value.payloadVariant.case] = v.value.payloadVariant.value;
+    else if (v.case === "getConfigRequest") { const f = C[v.value]; resp = { case: "getConfigResponse", value: { payloadVariant: { case: f.localName, value: n.rcfg[f.localName] || create(f.message, f.localName === "lora" ? { region: 3, usePreset: true, hopLimit: 3, txEnabled: true } : {}) } } }; }
+    else if (v.case === "getModuleConfigRequest") { const f = Mo[v.value]; resp = { case: "getModuleConfigResponse", value: { payloadVariant: { case: f.localName, value: n.rmod[f.localName] || create(f.message, {}) } } }; }
+    else if (v.case === "getChannelRequest") resp = { case: "getChannelResponse", value: { index: v.value - 1, role: v.value === 1 ? 1 : 0, settings: { name: v.value === 1 ? "" : "", psk: new Uint8Array([1]) } } };
+    if (!resp) return; // los "set" solo reciben ACK
+    const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: resp, sessionPasskey: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) }));
+    this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: this.myNum, id: rand(), channel: 0, rxSnr: n.snr, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
+  }
+
+  _remoteHw(p) {
+    const H = Protobuf.RemoteHardware;
+    const req = fromBinary(H.HardwareMessageSchema, p.payloadVariant.value.payload);
+    if (req.type !== H.HardwareMessage_Type.READ_GPIOS) return;
+    const payload = toBinary(H.HardwareMessageSchema, create(H.HardwareMessageSchema, { type: H.HardwareMessage_Type.READ_GPIOS_REPLY, gpioMask: req.gpioMask, gpioValue: Math.random() < 0.5 ? req.gpioMask : 0n }));
+    this._emit({ payloadVariant: { case: "packet", value: { from: p.to, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 2, payload, requestId: p.id } } } } });
+  }
+
+  _selfTelemetry() {
+    const payload = toBinary(Protobuf.Telemetry.TelemetrySchema, create(Protobuf.Telemetry.TelemetrySchema, { time: Math.trunc(Date.now() / 1000), variant: { case: "deviceMetrics", value: { batteryLevel: 92, voltage: 4.08, channelUtilization: 8 + Math.random() * 6, airUtilTx: 0.5 + Math.random(), uptimeSeconds: 7200 } } }));
+    this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: BROADCAST, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 67, payload } } } } });
+  }
+
+  _fakeTelemetry() {
+    if (Math.random() < 0.25) this._selfTelemetry();
+    const n = FAKE_NODES[Math.floor(Math.random() * FAKE_NODES.length)];
+    n.bat = Math.max(5, Math.min(100, n.bat + (Math.random() < 0.5 ? -1 : 1)));
+    const tel = Math.random() < 0.6
+      ? { case: "deviceMetrics", value: { batteryLevel: n.bat, voltage: 3.3 + n.bat / 100, channelUtilization: 5 + Math.random() * 15, airUtilTx: Math.random() * 3, uptimeSeconds: 3600 * 5 + Math.floor(Math.random() * 100) } }
+      : { case: "environmentMetrics", value: { temperature: 14 + Math.random() * 6, relativeHumidity: 50 + Math.random() * 20, barometricPressure: 1008 + Math.random() * 10 } };
+    const payload = toBinary(Protobuf.Telemetry.TelemetrySchema, create(Protobuf.Telemetry.TelemetrySchema, { time: Math.trunc(Date.now() / 1000), variant: tel }));
+    this._emit({ payloadVariant: { case: "packet", value: {
+      from: n.num, to: BROADCAST, id: rand(), channel: 0, rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr, rxRssi: -90 - Math.floor(Math.random() * 30),
+      payloadVariant: { case: "decoded", value: { portnum: 67, payload } },
+    } } });
+  }
+
+  async disconnect() {
+    clearInterval(this._timer);
+    clearInterval(this._timer2);
+    if (this._closed) return;
+    this._ctl.enqueue({ type: "status", data: { status: 2, reason: "user" } });
+    this._closed = true;
+    this._ctl.close();
+  }
+}
+
+function rand() {
+  return Math.floor(Math.random() * 0xfffffff) + 1;
+}

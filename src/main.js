@@ -1,0 +1,667 @@
+import { MeshDevice, Protobuf } from "@meshtastic/core";
+import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
+import { TransportWebSerial } from "@meshtastic/transport-web-serial";
+import { DemoTransport } from "./demo-transport.js";
+import { create, toBinary } from "@bufbuild/protobuf";
+import * as Adv from "./advanced.js";
+import * as Rem from "./remote.js";
+
+const BROADCAST = 0xffffffff;
+const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Conectado", 6: "Leyendo configuración…", 7: "Listo" };
+const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
+const COLORS = ["#38c172", "#4ea8ff", "#f59e0b", "#e05cc8"];
+const MAX_PANELS = 4;
+const ADV_TABS = new Set(["map", "telemetry", "config", "packets", "remote"]);
+const app = { mode: localStorage.getItem("mesh.mode") || "simple", panels: [] };
+const $ = (s) => document.querySelector(s);
+
+// =====================================================================
+// Un Panel = una radio conectada, con su propia pantalla.
+// Se pueden tener varios a la vez (pantalla partida).
+// =====================================================================
+class Panel {
+  constructor() {
+    this.root = $("#panelTpl").content.firstElementChild.cloneNode(true);
+    this.color = COLORS.find((c) => !app.panels.some((p) => p.color === c)) || COLORS[0];
+    this.root.style.setProperty("--pc", this.color);
+    this.state = this.freshState();
+    this.cfgSection = "user";
+    this.renderPending = false;
+    $("#panels").append(this.root);
+    this.bind();
+    loadMessages(this);
+    this.setTab("chat");
+  }
+
+  freshState() {
+    return {
+      device: null, transport: null, kind: null, status: 2,
+      myNum: null, myUser: null, firmware: null, lora: null,
+      nodes: new Map(), channels: new Map(), channelsRaw: new Map(),
+      config: {}, moduleConfig: {}, telemetry: new Map(), neighbors: new Map(), packets: [], localStats: null,
+      convs: {}, unread: {}, current: "ch:0", tab: "chat", log: [],
+    };
+  }
+
+  q(sel) { return this.root.querySelector(sel); }
+  qa(sel) { return this.root.querySelectorAll(sel); }
+
+  bind() {
+    const hasBle = !!navigator.bluetooth, hasSerial = !!navigator.serial;
+    this.q(".btnBle").disabled = !hasBle;
+    this.q(".btnUsb").disabled = !hasSerial;
+    const warn = [];
+    if (!hasBle) warn.push("Bluetooth");
+    if (!hasSerial) warn.push("USB");
+    let msg = warn.length ? `Este navegador no permite ${warn.join(" ni ")}. Usa Chrome o Edge (en Android, Chrome sirve para Bluetooth). En iPhone no funciona.` : "";
+    if (!window.isSecureContext) msg += " Abre la app desde https:// o localhost para que funcione la conexión.";
+    this.q(".support").textContent = msg;
+
+    this.q(".btnBle").onclick = () => this.connect("ble");
+    this.q(".btnUsb").onclick = () => this.connect("usb");
+    this.q(".btnDemo").onclick = () => this.connect("demo");
+    this.q(".btnDisc").onclick = () => this.disconnect();
+    this.q(".btnClose").onclick = () => closePanel(this);
+    this.qa(".tabs button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
+    this.q(".sendBtn").onclick = () => this.send();
+    this.q(".statsAll").onclick = () => this.sendStats(null);
+    this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
+    this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
+    this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { this.state.convs = {}; saveMessages(this); this.renderAll(); } };
+    this.q("#pktFilter").oninput = () => this.renderSoon();
+    const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
+    nf.value = localStorage.getItem("mesh.nodeFilter") || "2";
+    ns.value = localStorage.getItem("mesh.nodeSort") || "recent";
+    nf.onchange = () => { localStorage.setItem("mesh.nodeFilter", nf.value); this.renderAll(); };
+    ns.onchange = () => { localStorage.setItem("mesh.nodeSort", ns.value); this.renderAll(); };
+    this.q(".nodeSearch").oninput = () => this.renderAll();
+    this.q(".btnFit").onclick = () => Adv.fitMap(this);
+    Adv.bindMaintenance(this);
+  }
+
+  setTab(t) {
+    if (app.mode === "simple" && ADV_TABS.has(t)) t = "chat";
+    this.state.tab = t;
+    this.qa(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    this.qa(".view").forEach((v) => (v.hidden = v.dataset.view !== t));
+    if (t === "config") Adv.renderConfig(this);
+    if (t === "remote") Rem.renderRemoteTab(this);
+    this.renderAll();
+  }
+
+  // ---------- Conexión ----------
+  async connect(kind) {
+    if (this.state.device) await this.disconnect();
+    try {
+      let transport;
+      if (kind === "ble") transport = await TransportWebBluetooth.create();
+      else if (kind === "usb") transport = await TransportWebSerial.create(Number(this.q(".baud").value) || 115200);
+      else transport = new DemoTransport();
+      this.attach(transport, kind);
+    } catch (e) {
+      if (e?.name === "NotFoundError") return; // el usuario cerró el selector
+      this.toast("No se pudo conectar: " + (e?.message || e));
+      this.addLog("Error de conexión: " + (e?.message || e));
+    }
+  }
+
+  attach(transport, kind) {
+    const d = new MeshDevice(transport);
+    d.log.settings.minLevel = 7; // silencia el logger interno (versión Node)
+    d.log.settings.type = "hidden";
+    const keep = { convs: this.state.convs, current: this.state.current, log: this.state.log, tab: this.state.tab };
+    this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
+    const s = this.state, ev = d.events;
+
+    ev.onDeviceStatus.subscribe((st) => {
+      if (this.state !== s) return;
+      s.status = st;
+      this.addLog("Estado: " + (STATUS[st] || st));
+      if (st === 2) { s.device = null; s.transport = null; }
+      if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
+      if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
+      if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
+      if (st === 7) Rem.rememberMyRadio(this);
+      if (st === 2) this.q(".rmodal")?.remove();
+      this.renderAll();
+    });
+    ev.onMyNodeInfo.subscribe((m) => {
+      s.myNum = m.myNodeNum; loadMessages(this);
+      try { for (const [num, p] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) this.getNode(Number(num)).ping = p; } catch {}
+      this.renderSoon();
+    });
+    ev.onNodeInfoPacket.subscribe((n) => {
+      const node = this.getNode(n.num);
+      if (n.user) Object.assign(node, userFields(n.user));
+      if (n.position) Object.assign(node, posFields(n.position));
+      if (n.deviceMetrics?.batteryLevel) node.battery = n.deviceMetrics.batteryLevel;
+      if (n.num === s.myNum && n.deviceMetrics) s.selfMetrics = n.deviceMetrics;
+      if (n.lastHeard) node.lastHeard = n.lastHeard * 1000;
+      if (n.snr) node.snr = n.snr;
+      if (n.hopsAway !== undefined) node.hops = n.hopsAway;
+      node.viaMqtt = n.viaMqtt;
+      node.fav = !!n.isFavorite;
+      this.renderSoon();
+    });
+    ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); this.renderSoon(); });
+    ev.onPositionPacket.subscribe((p) => { Object.assign(this.getNode(p.from), posFields(p.data)); this.renderSoon(); });
+    ev.onTelemetryPacket.subscribe((p) => {
+      if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) this.getNode(p.from).battery = p.data.variant.value.batteryLevel;
+      if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
+      this.renderSoon();
+    });
+    ev.onMeshPacket.subscribe((p) => {
+      if (!p.from || p.from === s.myNum) return this.renderSoon();
+      s.rxInfo ||= new Map();
+      s.rxInfo.set(p.id, { snr: p.rxSnr, rssi: p.rxRssi, hops: p.hopStart ? p.hopStart - p.hopLimit : undefined, mqtt: p.viaMqtt });
+      if (s.rxInfo.size > 300) s.rxInfo.delete(s.rxInfo.keys().next().value);
+      if (p.rxSnr || p.rxRssi) s.lastRx = { snr: p.rxSnr, rssi: p.rxRssi, from: p.from, t: Date.now(), mqtt: p.viaMqtt };
+      const node = this.getNode(p.from);
+      node.lastHeard = Date.now();
+      if (p.rxSnr) node.snr = p.rxSnr;
+      if (p.rxRssi) node.rssi = p.rxRssi;
+      if (p.hopStart) node.hops = p.hopStart - p.hopLimit;
+      this.renderSoon();
+    });
+    ev.onChannelPacket.subscribe((c) => {
+      if (s.suppressAdmin) return;
+      if (c.role === 0) s.channels.delete(c.index);
+      else s.channels.set(c.index, { index: c.index, role: c.role, name: c.settings?.name || (c.index === 0 ? "General" : "Canal " + c.index) });
+      this.renderSoon();
+    });
+    ev.onDeviceMetadataPacket.subscribe((m) => { if (m.from === s.myNum) s.firmware = m.data.firmwareVersion; if (m.from && m.from !== s.myNum) this.addLog(`Metadatos de ${this.nodeName(m.from)}: firmware ${m.data.firmwareVersion}`); this.renderSoon(); });
+    ev.onFromRadio.subscribe((f) => { if (f.payloadVariant.case === "metadata") { s.firmware = f.payloadVariant.value.firmwareVersion; this.renderSoon(); } });
+    ev.onConfigPacket.subscribe((c) => { if (s.suppressAdmin) return; if (c.payloadVariant.case === "lora") { s.lora = c.payloadVariant.value; this.renderSoon(); } });
+    ev.onMessagePacket.subscribe((p) => this.onMessage(p));
+    ev.onTraceRoutePacket.subscribe((p) => {
+      const hops = [...(p.data.route || [])].map((n) => this.nodeName(n));
+      this.addLog(`Traceroute a ${this.nodeName(p.from)}: yo → ${[...hops, this.nodeName(p.from)].join(" → ")}`);
+      this.toast("Traceroute recibido (ver pestaña Radio)");
+    });
+    ev.onRoutingPacket.subscribe((p) => {
+      const v = p.data.variant;
+      if (v?.case === "errorReason" && v.value !== 0) this.addLog(`Error de ruta ${Protobuf.Mesh.Routing_Error[v.value] || v.value}`);
+    });
+    Adv.subscribeAdvanced(this, d);
+    Rem.subscribeRemote(this, d);
+
+    this.renderAll();
+    d.configure().catch((e) => this.addLog("Error al configurar: " + (e?.message || e)));
+  }
+
+  async disconnect() {
+    const s = this.state;
+    if (!s.device) return;
+    try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
+    s.device = null; s.transport = null; s.status = 2;
+    this.renderAll();
+  }
+
+  // ---------- Nodos ----------
+  getNode(num) {
+    const n = this.state.nodes;
+    if (!n.has(num)) n.set(num, { num });
+    return n.get(num);
+  }
+  nodeName(num) {
+    if (num === BROADCAST) return "Todos";
+    const n = this.state.nodes.get(num);
+    return n?.longName || n?.shortName || hexId(num);
+  }
+  hexId(num) { return hexId(num); }
+  esc(s) { return esc(s); }
+
+  // ---------- Mensajes ----------
+  convKey(m) {
+    if (m.to === BROADCAST) return "ch:" + (m.channel || 0);
+    return "dm:" + (m.from === this.state.myNum ? m.to : m.from);
+  }
+
+  onMessage(p) {
+    const s = this.state;
+    const mine = p.from === s.myNum;
+    const msg = { id: p.id, from: p.from, to: p.to, channel: p.channel, text: p.data, time: p.rxTime ? +p.rxTime : Date.now(), mine, status: mine ? "sending" : "rx" };
+    const rx = !mine && s.rxInfo?.get(p.id);
+    if (rx) Object.assign(msg, { snr: rx.snr, rssi: rx.rssi, hops: rx.hops, mqtt: rx.mqtt });
+    if (!mine && msg.hops === undefined && s.nodes.get(p.from)?.hops !== undefined) { msg.hops = s.nodes.get(p.from).hops; msg.hopsApprox = true; }
+    const key = this.convKey(msg);
+    const list = (s.convs[key] ||= []);
+    if (list.some((x) => x.id === msg.id)) return;
+    list.push(msg);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    if (!mine && !(s.tab === "chat" && s.current === key)) s.unread[key] = (s.unread[key] || 0) + 1;
+    if (!mine && document.hidden && window.Notification?.permission === "granted") new Notification(this.nodeName(p.from), { body: msg.text });
+    saveMessages(this);
+    this.renderSoon();
+  }
+
+  setMsgStatus(id, status) {
+    for (const list of Object.values(this.state.convs)) {
+      const m = list.find((x) => x.id === id);
+      if (m) { m.status = status; saveMessages(this); this.renderSoon(); return; }
+    }
+  }
+
+  async send() {
+    const s = this.state;
+    const input = this.q(".msgInput");
+    const text = input.value.trim();
+    if (!text) return;
+    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
+    input.value = "";
+    const [type, val] = s.current.split(":");
+    const dest = type === "dm" ? Number(val) : "broadcast";
+    const channel = type === "ch" ? Number(val) : 0;
+    try {
+      const id = await s.device.sendText(text, dest, true, channel);
+      this.setMsgStatus(id, "ack");
+    } catch (e) {
+      if (e?.id) this.setMsgStatus(e.id, "error");
+      this.addLog("Fallo al enviar: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
+    }
+  }
+
+  // Texto con mis estadísticas (y cómo recibí su mensaje, si se responde a uno).
+  statsText(m) {
+    const s = this.state, me = s.nodes.get(s.myNum) || {}, met = s.selfMetrics || {}, l = s.localStats || {};
+    const parts = [];
+    // A quién se refieren saltos/señal/distancia: el mensaje respondido; si no, el contacto del privado;
+    // si no, el último que habló en este canal.
+    const [ctype, cval] = (s.current || "").split(":");
+    const last = [...(s.convs[s.current] || [])].reverse().find((x) => !x.mine);
+    const ref = m || last;
+    // Canal sin mensajes recibidos: usa el último nodo que oyó la radio (cualquier paquete).
+    const heard = !m && ctype !== "dm" && !last ? s.lastRx?.from : undefined;
+    const otherNum = m ? m.from : ctype === "dm" ? Number(cval) : last?.from ?? heard;
+    if (!otherNum || otherNum === s.myNum) parts.push("saltos ? (aún no he oído a nadie)");
+    else {
+      const o = s.nodes.get(otherNum) || {}, a = s.nodes.get(s.myNum) || {};
+      const useRef = ref && ref.from === otherNum;
+      const hops = (useRef ? ref.hops : undefined) ?? o.hops;
+      const snr = useRef && ref.snr ? ref.snr : o.snr, rssi = useRef && ref.rssi ? ref.rssi : o.rssi;
+      const km = a.lat && o.lat ? distKm(a.lat, a.lon, o.lat, o.lon) : null;
+      const dist = km !== null ? (km < 1 ? Math.round(km * 1000) + "m" : km.toFixed(km < 10 ? 1 : 0) + "km") : !a.lat ? "dist ? (sin mi posición)" : "dist ? (sin su posición)";
+      const rx = [(useRef && ref.mqtt) ? "vía MQTT" : hops !== undefined ? hopsTxt(hops) : "saltos ?", snr ? "SNR " + snr.toFixed(1) + "dB" : "", rssi ? "RSSI " + rssi + "dBm" : "", dist].filter(Boolean).join(" ");
+      parts.push((m || ctype === "dm" ? "Te recibo: " : (heard ? "Último oído " : "A ") + (o.shortName || this.hexId(otherNum)) + ": ") + rx);
+    }
+    const bat = met.batteryLevel || me.battery;
+    if (bat) parts.push(bat > 100 ? "USB" : "Bat " + bat + "%" + (met.voltage ? " " + met.voltage.toFixed(2) + "V" : ""));
+    const ch = met.channelUtilization ?? l.channelUtilization;
+    if (ch !== undefined) parts.push("Canal " + ch.toFixed(1) + "%");
+    const air = met.airUtilTx ?? l.airUtilTx;
+    if (air !== undefined) parts.push("TX " + air.toFixed(1) + "%");
+    const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
+    parts.push("Nodos " + active + "/" + Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0)));
+    let txt = "📊 " + parts.join(" | ");
+    while (new TextEncoder().encode(txt).length > 200) txt = txt.slice(0, -1);
+    return txt;
+  }
+
+  async sendStats(m) {
+    const s = this.state;
+    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    const [type, val] = s.current.split(":");
+    const dest = type === "dm" ? Number(val) : "broadcast";
+    const channel = type === "ch" ? Number(val) : 0;
+    try {
+      const id = await s.device.sendText(this.statsText(m), dest, true, channel, m?.id);
+      this.setMsgStatus(id, "ack");
+    } catch (e) {
+      if (e?.id) this.setMsgStatus(e.id, "error");
+      this.addLog("Fallo al enviar stats: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
+    }
+  }
+
+  openConv(key) {
+    this.state.current = key;
+    delete this.state.unread[key];
+    this.setTab("chat");
+  }
+
+  // ---------- Render ----------
+  renderSoon() {
+    if (this.renderPending) return;
+    this.renderPending = true;
+    requestAnimationFrame(() => { this.renderPending = false; this.renderAll(); });
+  }
+
+  renderAll() {
+    const s = this.state;
+    const st = this.q(".status");
+    st.textContent = STATUS[s.status] || "—";
+    st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
+    this.q(".bar").hidden = !!s.device;
+    this.q(".btnDisc").hidden = !s.device;
+    this.q(".pname").textContent = s.myNum ? this.nodeName(s.myNum) : "Radio sin conectar";
+    this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
+    this.q(".btnClose").hidden = app.panels.length < 2;
+    this.renderSelfStats();
+    const n = [...s.nodes.keys()].filter((k) => k !== s.myNum).length;
+    this.q(".nodeCount").textContent = n ? `(${n})` : "";
+    this.renderConvs(); this.renderChat();
+    if (s.tab === "nodes") this.renderNodes();
+    if (s.tab === "radio") this.renderRadio();
+    if (app.mode === "advanced") {
+      if (s.tab === "map") Adv.renderMap(this);
+      if (s.tab === "telemetry") Adv.renderTelemetry(this);
+      if (s.tab === "packets") Adv.renderPackets(this);
+    }
+  }
+
+  // Cabecera: estado de mi radio (batería, última señal recibida, uso del canal, aire TX, nodos activos).
+  renderSelfStats() {
+    const s = this.state, el = this.q(".selfstats");
+    if (!s.device || s.status !== 7) { el.innerHTML = ""; return; }
+    const m = s.selfMetrics || {}, l = s.localStats || {};
+    const me = s.nodes.get(s.myNum) || {};
+    const parts = [];
+    const bat = m.batteryLevel || me.battery;
+    if (bat) parts.push(`<span title="Batería de mi radio${m.voltage ? " · " + m.voltage.toFixed(2) + " V" : ""}">${bat > 100 ? "🔌 USB" : "🔋 " + bat + "%"}${m.voltage ? ` <small>${m.voltage.toFixed(2)} V</small>` : ""}</span>`);
+    if (s.lastRx) {
+      const sig = signal(s.lastRx.snr);
+      parts.push(`<span class="sig ${sig?.cls || ""}" title="Último paquete recibido de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}${s.lastRx.snr ? s.lastRx.snr.toFixed(1) + " dB" : ""}${s.lastRx.rssi ? ` <small>${s.lastRx.rssi} dBm</small>` : ""}</span>`);
+    }
+    const ch = m.channelUtilization ?? l.channelUtilization, air = m.airUtilTx ?? l.airUtilTx;
+    if (ch !== undefined) parts.push(`<span title="Uso del canal: % del tiempo que el canal LoRa está ocupado">📡 Canal ${ch.toFixed(1)}%</span>`);
+    if (air !== undefined) parts.push(`<span title="Tiempo de aire que usa mi radio transmitiendo (última hora)">⬆️ TX ${air.toFixed(1)}%</span>`);
+    const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
+    parts.push(`<span title="Nodos oídos en las últimas 2 horas / total">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
+    el.innerHTML = parts.join("");
+  }
+
+  convList() {
+    const s = this.state;
+    const items = [];
+    const chans = [...s.channels.values()].sort((a, b) => a.index - b.index);
+    if (!chans.length) chans.push({ index: 0, name: "General" });
+    for (const c of chans) items.push({ key: "ch:" + c.index, label: "# " + c.name });
+    const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
+    if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
+    for (const k of dmKeys) items.push({ key: k, label: "@ " + this.nodeName(Number(k.slice(3))) });
+    return items;
+  }
+
+  renderConvs() {
+    const el = this.q(".convs");
+    el.innerHTML = "";
+    for (const c of this.convList()) {
+      const b = document.createElement("button");
+      b.className = "conv" + (c.key === this.state.current ? " on" : "");
+      b.textContent = c.label;
+      const u = this.state.unread[c.key];
+      if (u) { const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = u; b.append(badge); }
+      b.onclick = () => this.openConv(c.key);
+      el.append(b);
+    }
+  }
+
+  renderChat() {
+    const s = this.state;
+    const box = this.q(".messages");
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    const list = s.convs[s.current] || [];
+    box.innerHTML = "";
+    if (!list.length) box.innerHTML = `<p class="empty">${s.device ? "Aún no hay mensajes aquí." : "Conecta tu radio para empezar a chatear."}</p>`;
+    for (const m of list) {
+      const div = document.createElement("div");
+      div.className = "msg " + (m.mine ? "mine" : "theirs");
+      const head = document.createElement("div");
+      head.className = "meta";
+      const mark = m.mine ? { sending: " · enviando…", ack: " · ✓ entregado", error: " · ✗ sin confirmar" }[m.status] || "" : "";
+      const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
+        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
+      head.textContent = (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
+      const body = document.createElement("div");
+      body.textContent = m.text;
+      div.append(head, body);
+      if (!m.mine) {
+        const rb = document.createElement("button");
+        rb.className = "statsbtn";
+        rb.textContent = "📊 Responder con mis stats";
+        rb.title = "Envía cómo recibo su mensaje (señal, saltos) y el estado de mi radio";
+        rb.onclick = () => this.sendStats(m);
+        div.append(rb);
+      }
+      box.append(div);
+    }
+    if (atBottom || list.length < 3) box.scrollTop = box.scrollHeight;
+    this.q(".chatTitle").textContent = this.convList().find((c) => c.key === s.current)?.label || "";
+    this.q(".sendBtn").disabled = s.status !== 7;
+    this.q(".statsAll").disabled = s.status !== 7;
+  }
+
+  // Nodos visibles según el filtro de actividad, la búsqueda y el orden elegidos.
+  visibleNodes() {
+    const s = this.state;
+    const hours = Number(this.q(".nodeFilter").value) || 0;
+    const term = this.q(".nodeSearch").value.trim().toLowerCase();
+    const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
+    const favOnly = this.q(".nodeFilter").value === "fav";
+    let list = favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
+    if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
+    const sort = this.q(".nodeSort").value;
+    const by = {
+      recent: (a, b) => (b.lastHeard || 0) - (a.lastHeard || 0),
+      signal: (a, b) => (b.snr ?? -99) - (a.snr ?? -99),
+      hops: (a, b) => (a.hops ?? 99) - (b.hops ?? 99),
+      name: (a, b) => (a.longName || "~").localeCompare(b.longName || "~"),
+    }[sort];
+    return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
+  }
+
+  renderNodes() {
+    const s = this.state;
+    const el = this.q(".nodes");
+    const { list: nodes, total } = this.visibleNodes();
+    this.q(".nodeShown").textContent = total ? `${nodes.length} de ${total}` : "";
+    el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? "Ningún nodo coincide con el filtro." : "Esperando nodos…"}</p>`;
+    for (const n of nodes) {
+      const card = document.createElement("div");
+      const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
+      card.className = "node" + (fresh ? "" : " stale") + (n.fav ? " fav" : "");
+      const hw = Protobuf.Mesh.HardwareModel[n.hwModel] || "";
+      const sig = signal(n.snr);
+      const hop = n.viaMqtt ? `<span class="hop mqtt" title="Llega por internet (MQTT)">MQTT</span>`
+        : n.hops !== undefined ? `<span class="hop h${Math.min(n.hops, 3)}" title="Saltos">${n.hops === 0 ? "Directo" : n.hops + (n.hops === 1 ? " salto" : " saltos")}</span>` : `<span class="hop">? saltos</span>`;
+      const sigHtml = sig ? `<span class="sig ${sig.cls}" title="Señal ${sig.label.toLowerCase()}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>${n.snr.toFixed(1)} dB</span>${n.rssi ? `<span class="rssi">${n.rssi} dBm</span>` : ""}` : `<span class="sig">señal —</span>`;
+      card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
+        <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small>${n.lastHeard ? "visto " + ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
+        <div class="linkq">${hop}${sigHtml}</div>
+        <div class="ndet">${hexId(n.num)}${hw ? " · " + esc(hw) : ""}
+        ${n.lat ? `<br>📍 <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : ""}</div></div>`;
+      card.querySelector(".star").onclick = () => this.toggleFav(n);
+      const actions = document.createElement("div");
+      actions.className = "nact";
+      const sub = document.createElement("div");
+      sub.className = "nsub";
+      const msgBtn = btn("💬 Mensaje", () => this.openConv("dm:" + n.num));
+      msgBtn.className = "msgbtn";
+      actions.append(msgBtn);
+      sub.append(tbtn("Ping", "Comprobar si responde y cuánto tarda (no se ve como mensaje)", () => this.ping(n)));
+      sub.append(tbtn("Traceroute", "Ver por qué nodos pasa la señal", () => this.devCall(() => s.device.traceRoute(n.num), "Traceroute enviado")));
+      sub.append(tbtn("Posición", "Pedir su posición", () => this.devCall(() => s.device.requestPosition(n.num), "Petición de posición enviada")));
+      actions.append(sub);
+      if (n.ping) actions.insertAdjacentHTML("beforeend", pingHtml(n.ping));
+      const sub2 = document.createElement("div");
+      sub2.className = "nsub";
+      if (app.mode === "advanced") {
+        actions.append(sub2);
+        sub2.append(tbtn("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada")));
+        sub2.append(tbtn("🗑️ Olvidar", "Olvidar este nodo", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); this.renderSoon(); }, "Nodo eliminado")));
+      }
+      card.append(actions);
+      el.append(card);
+    }
+  }
+
+  renderRadio() {
+    const s = this.state;
+    const me = s.myNum ? s.nodes.get(s.myNum) : null;
+    const C = Protobuf.Config;
+    const rows = [
+      ["Nombre", me ? `${me.longName || ""} (${me.shortName || ""})` : "—"],
+      ["ID", s.myNum ? hexId(s.myNum) : "—"],
+      ["Hardware", me?.hwModel ? Protobuf.Mesh.HardwareModel[me.hwModel] : "—"],
+      ["Firmware", s.firmware || "—"],
+      ["Región", s.lora ? C.Config_LoRaConfig_RegionCode[s.lora.region] : "—"],
+      ["Preset", s.lora ? C.Config_LoRaConfig_ModemPreset[s.lora.modemPreset] : "—"],
+      ["Batería", me?.battery ? (me.battery > 100 ? "USB" : me.battery + "%") : "—"],
+      ["Canales", [...s.channels.values()].map((c) => `${c.index}: ${c.name}${c.role === 1 ? " (primario)" : ""}`).join(", ") || "—"],
+    ];
+    this.q(".radioInfo").innerHTML = rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("");
+    this.q(".log").textContent = s.log.slice(-200).join("\n");
+  }
+
+  // Ping: paquete privado corto con confirmación (want_ack). No aparece como mensaje en el otro nodo;
+  // medimos el tiempo hasta que llega su ACK.
+  async ping(n) {
+    const s = this.state;
+    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    if (n.ping?.pending) return;
+    n.ping = { pending: true };
+    this.renderSoon();
+    const t0 = performance.now();
+    try {
+      await s.device.sendPacket(new TextEncoder().encode("ping"), Protobuf.Portnums.PortNum.PRIVATE_APP, n.num, 0, true, false);
+      const ms = performance.now() - t0;
+      n.ping = { ok: true, ms, t: Date.now() };
+      this.toast(`${this.nodeName(n.num)} responde: ${fmtMs(ms)}`);
+      this.addLog(`Ping a ${this.nodeName(n.num)}: respuesta en ${fmtMs(ms)}`);
+    } catch (e) {
+      n.ping = { ok: false, t: Date.now() };
+      const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado" }[Protobuf.Mesh.Routing_Error[e?.error]] || Protobuf.Mesh.Routing_Error[e?.error] || (e?.id ? "tiempo agotado" : e?.message) || "sin respuesta";
+      this.toast(`${this.nodeName(n.num)} no responde (${why})`);
+      this.addLog(`Ping a ${this.nodeName(n.num)}: sin respuesta (${why})`);
+    }
+    this.savePings();
+    this.renderSoon();
+  }
+
+  savePings() {
+    const s = this.state;
+    if (!s.myNum) return;
+    const out = {};
+    for (const n of s.nodes.values()) if (n.ping && !n.ping.pending) out[n.num] = n.ping;
+    try { localStorage.setItem("mesh.pings." + s.myNum, JSON.stringify(out)); } catch {}
+  }
+
+  // Favoritos: se guardan en la propia radio (igual que en la app oficial).
+  async toggleFav(n) {
+    const s = this.state;
+    if (s.status !== 7) return this.toast("Conecta una radio primero");
+    const fav = !n.fav;
+    const admin = create(Protobuf.Admin.AdminMessageSchema, { payloadVariant: { case: fav ? "setFavoriteNode" : "removeFavoriteNode", value: n.num } });
+    n.fav = fav;
+    this.renderSoon();
+    try {
+      await s.device.sendPacket(toBinary(Protobuf.Admin.AdminMessageSchema, admin), Protobuf.Portnums.PortNum.ADMIN_APP, "self");
+      this.toast(fav ? `★ ${this.nodeName(n.num)} añadido a favoritos` : `${this.nodeName(n.num)} quitado de favoritos`);
+    } catch (e) {
+      n.fav = !fav;
+      this.toast("La radio no confirmó el cambio de favorito");
+      this.renderSoon();
+    }
+  }
+
+  async devCall(fn, okMsg) {
+    if (this.state.status !== 7) return this.toast("Conecta una radio primero");
+    this.toast(okMsg);
+    try { await fn(); } catch (e) { this.addLog("Sin respuesta: " + (e?.message || Protobuf.Mesh.Routing_Error[e?.error] || "")); }
+  }
+  addLog(t) { this.state.log.push(new Date().toLocaleTimeString() + "  " + t); if (this.state.log.length > 500) this.state.log.shift(); this.renderSoon(); }
+  toast(t) {
+    const el = this.q(".toast");
+    el.textContent = t; el.hidden = false;
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => (el.hidden = true), 3500);
+  }
+}
+
+// ---------- Funciones comunes ----------
+function userFields(u) { return { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id }; }
+function posFields(p) {
+  if (!p.latitudeI && !p.longitudeI) return {};
+  return { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7, alt: p.altitude };
+}
+// Calidad de señal a partir del SNR (aprox.: LoRa decodifica hasta unos -20 dB con LongFast).
+function signal(snr) {
+  if (snr === undefined || snr === 0) return null;
+  if (snr >= 5) return { bars: 4, label: "Excelente", cls: "s4" };
+  if (snr >= -3) return { bars: 3, label: "Buena", cls: "s3" };
+  if (snr >= -10) return { bars: 2, label: "Regular", cls: "s2" };
+  return { bars: 1, label: "Débil", cls: "s1" };
+}
+function hexId(num) { return num == null ? "" : "!" + (num >>> 0).toString(16).padStart(8, "0"); }
+function fmtMs(ms) { return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(1) + " s"; }
+function pingHtml(p) {
+  if (p.pending) return `<div class="pingline wait">⏱ haciendo ping…</div>`;
+  const when = new Date(p.t).toLocaleString();
+  return p.ok ? `<div class="pingline ok" title="Último ping: ${when}">⏱ Ping <b>${fmtMs(p.ms)}</b> · ${ago(p.t)}</div>`
+    : `<div class="pingline bad" title="Último ping: ${when}">⏱ Ping <b>sin resp.</b> · ${ago(p.t)}</div>`;
+}
+function tbtn(label, title, fn) { const b = document.createElement("button"); b.className = "tiny"; b.textContent = label; b.title = title; b.onclick = fn; return b; }
+function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtTime(t) { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+function ago(t) {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "ahora";
+  if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
+  return `hace ${Math.floor(s / 86400)} d`;
+}
+function storeKey(p) { return "mesh.msgs." + (p.state.myNum || "sin-radio"); }
+function loadMessages(p) {
+  try { p.state.convs = JSON.parse(localStorage.getItem(storeKey(p))) || {}; } catch { p.state.convs = {}; }
+  for (const l of Object.values(p.state.convs)) for (const m of l) if (m.status === "sending") m.status = "error";
+}
+function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
+
+// ---------- Gestión de paneles y modo ----------
+function addPanel() {
+  if (app.panels.length >= MAX_PANELS) return;
+  const p = new Panel();
+  app.panels.push(p);
+  layout();
+  return p;
+}
+
+async function closePanel(p) {
+  await p.disconnect();
+  p.map?.remove();
+  p.root.remove();
+  app.panels = app.panels.filter((x) => x !== p);
+  layout();
+}
+
+function layout() {
+  const n = app.panels.length;
+  $("#panels").dataset.count = n;
+  $("#btnAdd").disabled = n >= MAX_PANELS;
+  app.panels.forEach((p) => p.renderAll());
+}
+
+function setMode(m) {
+  app.mode = m;
+  localStorage.setItem("mesh.mode", m);
+  document.body.classList.toggle("advanced", m === "advanced");
+  $("#btnSimple").classList.toggle("on", m === "simple");
+  $("#btnAdvanced").classList.toggle("on", m === "advanced");
+  app.panels.forEach((p) => p.setTab(p.state.tab));
+}
+
+$("#btnSimple").onclick = () => setMode("simple");
+$("#btnAdvanced").onclick = () => setMode("advanced");
+$("#btnAdd").onclick = addPanel;
+setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
+addPanel();
+setMode(app.mode);
+window.meshApp = app; // útil para depurar desde la consola
+
+function hopsTxt(h) { return h === 0 ? "0 saltos (directo)" : h + (h === 1 ? " salto" : " saltos"); }
+function distKm(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
