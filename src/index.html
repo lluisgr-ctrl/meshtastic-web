@@ -36,9 +36,9 @@
   #panels[data-count="4"] { grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; }
   @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:none; grid-auto-rows:minmax(85vh, 1fr); overflow:auto; } }
   .panel { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg); border-top:3px solid var(--pc); }
-  #panels:not([data-count="1"]) .panel { background:color-mix(in srgb, var(--pc) 9%, var(--bg)); border:2px solid color-mix(in srgb, var(--pc) 55%, transparent); border-top-width:4px; border-top-color:var(--pc); }
-  #panels:not([data-count="1"]) .phead { background:color-mix(in srgb, var(--pc) 22%, var(--panel)); }
-  #panels:not([data-count="1"]) .phead .pname { color:var(--pc); }
+  #panels:not([data-count="1"]) .panel { background:color-mix(in srgb, var(--pc) 16%, var(--bg)); border:3px solid var(--pc); border-top-width:4px; border-top-color:var(--pc); }
+  #panels:not([data-count="1"]) .phead { background:color-mix(in srgb, var(--pc) 38%, var(--panel)); }
+  #panels:not([data-count="1"]) .phead .pname { color:#fff; }
   .phead { display:flex; align-items:center; gap:8px; padding:6px 12px; background:var(--panel); }
   .phead .dot { width:10px; height:10px; border-radius:50%; background:var(--pc); flex:none; }
   .phead .pname { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

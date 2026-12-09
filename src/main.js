@@ -9,7 +9,7 @@ import * as Rem from "./remote.js";
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Conectado", 6: "Leyendo configuración…", 7: "Listo" };
 const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
-const COLORS = ["#38c172", "#4ea8ff", "#f59e0b", "#e05cc8"];
+const COLORS = ["#22c55e", "#f97316", "#a855f7", "#06b6d4"];
 const MAX_PANELS = 4;
 const ADV_TABS = new Set(["map", "telemetry", "config", "packets", "remote"]);
 const app = { mode: localStorage.getItem("mesh.mode") || "simple", panels: [] };
