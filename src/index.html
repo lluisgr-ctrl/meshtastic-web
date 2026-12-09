@@ -48,6 +48,8 @@
     .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
     .tabs button { padding-top:4px; padding-bottom:4px; }
   }
+  /* Móvil: todo un 18 % más grande para leer bien (en PC se mantiene compacto). */
+  @media (max-width: 600px) { body { zoom:1.18; height:calc(var(--appH, 100vh) / 1.18); right:auto; width:calc(100vw / 1.18); } }
   @media (max-width: 600px) { .chatTitle .kind { display:none; } header.top h1 small { display:none; } header.top h1 { font-size:16px; } }
   @media (min-width: 901px) { #radioTabs { display:none !important; } }
   @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:1fr; } #panels .panel.mhide { display:none; } }

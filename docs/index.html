@@ -710,6 +710,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
     .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
     .tabs button { padding-top:4px; padding-bottom:4px; }
   }
+  /* Móvil: todo un 18 % más grande para leer bien (en PC se mantiene compacto). */
+  @media (max-width: 600px) { body { zoom:1.18; height:calc(var(--appH, 100vh) / 1.18); right:auto; width:calc(100vw / 1.18); } }
   @media (max-width: 600px) { .chatTitle .kind { display:none; } header.top h1 small { display:none; } header.top h1 { font-size:16px; } }
   @media (min-width: 901px) { #radioTabs { display:none !important; } }
   @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:1fr; } #panels .panel.mhide { display:none; } }
@@ -904,7 +906,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </head>
 <body>
 <header class="top">
-  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261209-1026</small></h1>
+  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261209-1035</small></h1>
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
   <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
   <div class="mode" role="group" aria-label="Modo">
