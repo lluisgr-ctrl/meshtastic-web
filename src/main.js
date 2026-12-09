@@ -6,6 +6,7 @@ import { DemoTransport } from "./demo-transport.js";
 import { create, toBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
+import { parseOfficialBackup, mergeConvs } from "./importer.js";
 
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -88,6 +89,8 @@ class Panel {
       saveMessages(this); this.renderAll(); this.toast("Conversación limpiada");
     };
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { this.state.convs = {}; saveMessages(this); this.renderAll(); } };
+    this.q(".btnImport").onclick = () => this.q(".importFile").click();
+    this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
     nf.value = localStorage.getItem("mesh.nodeFilter") || "2";
@@ -375,7 +378,7 @@ class Panel {
     const list = (s.convs[key] ||= []);
     if (list.some((x) => x.id === msg.id)) return;
     list.push(msg);
-    if (list.length > 500) list.splice(0, list.length - 500);
+    if (list.length > MAX_MSGS) list.splice(0, list.length - MAX_MSGS);
     // Cuenta como no leído si no lo estás viendo: otra conversación, otra pestaña, otra radio
     // (en el móvil solo se ve una) o la app en segundo plano / pantalla apagada.
     const seeing = s.tab === "chat" && s.current === key && this.inFocus();
@@ -383,6 +386,33 @@ class Panel {
     if (!mine && document.hidden) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
+  }
+
+  // Importa los chats de una copia de la base de datos de la app oficial Meshtastic (Android).
+  async importOfficial(file) {
+    let res;
+    try { res = parseOfficialBackup(await file.arrayBuffer()); } catch (e) { return alert("No se pudo leer el archivo: " + e.message); }
+    const ids = Object.keys(res.radios);
+    if (!res.total) return alert("El archivo no tiene mensajes de texto que importar.");
+    for (const [num, n] of Object.entries(res.names)) rememberName(Number(num), { longName: n[0], shortName: n[1] });
+    const lines = [];
+    let added = 0;
+    for (const id of ids) {
+      const r = res.radios[id];
+      // Mensajes sin radio conocida (copias antiguas): a la radio conectada en este panel.
+      const target = Number(id) || this.state.myNum;
+      if (!target) { lines.push(`${r.count} mensajes sin radio identificada: conecta una radio y vuelve a importar.`); continue; }
+      const key = "mesh.msgs." + target;
+      const p = app.panels.find((x) => x.state.myNum === target);
+      let convs;
+      if (p) convs = p.state.convs; else { try { convs = JSON.parse(localStorage.getItem(key)) || {}; } catch { convs = {}; } }
+      const n = mergeConvs(convs, r.convs, MAX_MSGS);
+      added += n;
+      try { localStorage.setItem(key, JSON.stringify(convs)); } catch { lines.push("⚠️ No cabe todo en el almacenamiento del navegador."); }
+      if (p) p.renderAll();
+      lines.push(`${NAMES[target]?.[0] || hexId(target)}: ${n} mensajes en ${Object.keys(r.convs).length} conversaciones` + (r.count > n ? ` (${r.count - n} no se añaden: ya estaban o pasan del límite de ${MAX_MSGS} por conversación).` : "."));
+    }
+    alert(`Importación terminada: ${added} mensajes.\n\n` + lines.join("\n"));
   }
 
   setMsgStatus(id, status) {
@@ -588,7 +618,8 @@ class Panel {
       const mark = m.mine ? { sending: " · enviando…", ack: " · ✓ entregado", error: " · ✗ sin confirmar" }[m.status] || "" : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
-      head.textContent = (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
+      head.textContent = (m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
+      if (m.imp) head.title = "Importado de la app oficial Meshtastic";
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
@@ -899,6 +930,7 @@ function ago(t) {
   if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
   return `hace ${Math.floor(s / 86400)} d`;
 }
+const MAX_MSGS = 2000; // mensajes guardados por conversación
 function storeKey(p) { return "mesh.msgs." + (p.state.myNum || "sin-radio"); }
 function loadMessages(p) {
   try { p.state.convs = JSON.parse(localStorage.getItem(storeKey(p))) || {}; } catch { p.state.convs = {}; }
