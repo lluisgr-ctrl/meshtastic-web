@@ -768,6 +768,8 @@ class Panel {
     }[sort];
     // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
     const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
+    // Basic: solo 🟢 accesibles y 🟡 dudosos (y los favoritos, aunque estén 🔴).
+    if (easy) list = list.filter((n) => n.fav || reach(n).cls !== "no");
     if (easy) return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || rk(a) - rk(b) || by(a, b)), total: all.length };
     return { list: list.sort((a, b) => rk(a) - rk(b) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
   }
@@ -800,7 +802,7 @@ class Panel {
     const el = this.q(".nodes");
     const { list: nodes, total } = this.visibleNodes();
     this.q(".nodeShown").textContent = total ? `${nodes.length}/${total}` : "";
-    el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? "Ningún nodo coincide con el filtro." : "Esperando nodos…"}</p>`;
+    el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? (app.mode === "easy" ? "Ahora mismo no hay nadie al alcance." : "Ningún nodo coincide con el filtro.") : "Esperando nodos…"}</p>`;
     if (app.mode === "easy") return this.renderNodesEasy(nodes);
     for (const n of nodes) {
       const card = document.createElement("div");
