@@ -44,6 +44,7 @@ export class DemoTransport {
         if (p.payloadVariant.value.portnum === 2) setTimeout(() => this._remoteHw(p), 1000);
         if ([3, 70].includes(p.payloadVariant.value.portnum) && p.to !== 0x0abc0001) setTimeout(() => this._reply(p), 1600);
       }
+      if (p.payloadVariant.case === "decoded" && p.to === this.myNum && p.payloadVariant.value.portnum === 6) setTimeout(() => this._localAdmin(p), 300);
       setTimeout(() => this._ack(p), 700 + Math.random() * 800);
     }
   }
@@ -87,7 +88,7 @@ export class DemoTransport {
       this._emit({ payloadVariant: { case: "moduleConfig", value: { payloadVariant: { case: f.localName, value: create(f.message, value) } } } });
     }
     this._emit({ payloadVariant: { case: "channel", value: { index: 0, role: 1, settings: { name: "" } } } });
-    this._emit({ payloadVariant: { case: "channel", value: { index: 1, role: 2, settings: { name: "Familia" } } } });
+    if (!localStorage.getItem("mesh.demoMissingCh")) this._emit({ payloadVariant: { case: "channel", value: { index: 1, role: 2, settings: { name: "Familia" } } } });
     if (!localStorage.getItem("mesh.demoNoComplete")) this._emit({ payloadVariant: { case: "configCompleteId", value: configId } });
     this._timer = setInterval(() => this._fakeIncoming(), 15000);
     this._timer2 = setInterval(() => this._fakeTelemetry(), 4000);
@@ -141,6 +142,17 @@ export class DemoTransport {
     if (!resp) return; // los "set" solo reciben ACK
     const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: resp, sessionPasskey: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) }));
     this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: this.myNum, id: rand(), channel: 0, rxSnr: n.snr, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
+  }
+
+  // Petición de administración a mi propia radio (solo getChannel, para la demo).
+  _localAdmin(p) {
+    const A = Protobuf.Admin;
+    const req = fromBinary(A.AdminMessageSchema, p.payloadVariant.value.payload);
+    if (req.payloadVariant.case !== "getChannelRequest") return;
+    const i = req.payloadVariant.value - 1;
+    const ch = i === 0 ? { index: 0, role: 1, settings: { name: "" } } : i === 1 ? { index: 1, role: 2, settings: { name: "Familia" } } : { index: i, role: 0 };
+    const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getChannelResponse", value: ch } }));
+    this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
   }
 
   _remoteHw(p) {

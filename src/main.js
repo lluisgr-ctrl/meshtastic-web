@@ -209,7 +209,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
-      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); }
+      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -632,6 +632,23 @@ class Panel {
     el.innerHTML = parts.join("");
   }
 
+  // Si la lista inicial de canales llegó incompleta, se pide cada canal que falte (0-7) a la radio.
+  async fetchMissingChannels(only) {
+    const s = this.state;
+    if (s.status !== 7 || s.fetchingCh) return;
+    const want = (only ?? [0, 1, 2, 3, 4, 5, 6, 7]).filter((i) => !s.channels.has(i) && !s.chAsked?.has(i));
+    if (!want.length) return;
+    s.fetchingCh = true; s.chAsked ??= new Set();
+    for (const i of want) {
+      s.chAsked.add(i);
+      s.device.getChannel(i).catch(() => {});
+      await new Promise((r) => setTimeout(r, 700));
+      if (this.state !== s || s.status !== 7) break;
+    }
+    s.fetchingCh = false;
+    this.renderSoon();
+  }
+
   convList() {
     const s = this.state;
     const items = [];
@@ -642,6 +659,8 @@ class Panel {
     // se muestra igualmente, con el último nombre conocido, para poder leerlo.
     let known = {}; try { known = JSON.parse(localStorage.getItem("mesh.chnames." + s.myNum)) || {}; } catch {}
     const extra = new Set([...Object.keys(s.convs), ...Object.keys(s.unread), s.current].filter((k) => k?.startsWith("ch:") && (s.convs[k]?.length || s.unread[k] || k === s.current)));
+    const missing = [...extra].filter((k) => !items.some((it) => it.key === k)).map((k) => Number(k.slice(3)));
+    if (missing.length && s.status === 7) setTimeout(() => this.fetchMissingChannels(missing), 0);
     for (const k of extra) if (!items.some((it) => it.key === k)) { const i = k.slice(3); items.push({ key: k, label: "# " + (known[i] || "Canal " + i), title: "Canal " + i + " (la radio no lo ha listado)" }); }
     const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
     if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
