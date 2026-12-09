@@ -199,13 +199,14 @@ class Panel {
         s.loadWatch = setInterval(() => {
           if (this.state !== s || s.status === 7 || s.status === 2) { clearInterval(s.loadWatch); s.loadWatch = null; return; }
           if (kind === "ble") s.transport?.readFromRadio?.();
-          const quiet = Date.now() - (s.cfgT || t0);
-          const hasData = s.myNum && s.nodes.size > 0 && s.lora;
-          if (hasData && quiet > 10000 && (s.meshT > t0 || Date.now() - t0 > 40000)) {
+          // Silencio = la radio lleva un rato sin mandar datos de configuración (canales, nodos, ajustes).
+          const quiet = Date.now() - Math.max(s.cfgT || 0, s.askT || t0);
+          if (s.myNum && quiet > 8000 && (s.nodes.size > 0 || s.meshT > t0)) {
             this.addLog("La radio no confirmó el fin de carga, pero ya ha mandado sus datos: se da por lista");
             d.updateDeviceStatus(7); return;
           }
-          if (Date.now() - t0 > 30000 * (asks + 1) && asks < 3) { asks++; this.addLog(`La radio no terminó de cargar; se vuelve a pedir la configuración (${asks}/3)`); d.configure().catch(() => {}); }
+          // Solo se vuelve a pedir si la radio está callada (si sigue mandando, se espera: con muchos nodos tarda).
+          if (!s.myNum && quiet > 20000 && asks < 3) { asks++; s.askT = Date.now(); this.addLog(`La radio no responde a la carga; se vuelve a pedir (${asks}/3)`); d.configure().catch(() => {}); }
         }, 1500);
       }
       updateWakeLock();
