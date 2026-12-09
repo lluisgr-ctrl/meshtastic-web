@@ -1111,6 +1111,28 @@ function distKm(la1, lo1, la2, lo2) {
 // ---------- PWA: instalar como app y funcionar sin conexión ----------
 if ("serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
+  // Aviso de versión nueva: compara la versión publicada (en sw.js) con la que está abierta.
+  // Sin radios conectadas se recarga sola; con radios, aparece una barra para recargar cuando quieras.
+  const myVer = (document.querySelector("h1 small")?.textContent || "").replace(/^v/, "");
+  const checkUpdate = async () => {
+    try {
+      const txt = await (await fetch("sw.js?t=" + Date.now(), { cache: "no-store" })).text();
+      const ver = txt.match(/mesh-lora-([\d-]+)/)?.[1];
+      if (!ver || !myVer || ver <= myVer) return;
+      if (!app.panels.some((p) => p.state.device)) { location.reload(); return; }
+      let bar = document.getElementById("updBar");
+      if (!bar) {
+        bar = document.createElement("button"); bar.id = "updBar";
+        bar.style.cssText = "position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:9999;background:#2f8f5a;color:#fff;border:0;border-radius:20px;padding:6px 14px;font-weight:600;box-shadow:0 2px 10px #0008";
+        bar.onclick = () => location.reload();
+        document.body.append(bar);
+      }
+      bar.textContent = `🆕 Versión nueva v${ver} · tocar para actualizar`;
+    } catch {}
+  };
+  setTimeout(checkUpdate, 3000);
+  setInterval(checkUpdate, 5 * 60e3);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 }
 let installEvt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("#btnInstall").hidden = false; });
