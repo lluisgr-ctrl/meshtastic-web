@@ -75,7 +75,7 @@ export class DemoTransport {
     }
     this._emit({ payloadVariant: { case: "channel", value: { index: 0, role: 1, settings: { name: "" } } } });
     this._emit({ payloadVariant: { case: "channel", value: { index: 1, role: 2, settings: { name: "Familia" } } } });
-    this._emit({ payloadVariant: { case: "configCompleteId", value: configId } });
+    if (!localStorage.getItem("mesh.demoNoComplete")) this._emit({ payloadVariant: { case: "configCompleteId", value: configId } });
     this._timer = setInterval(() => this._fakeIncoming(), 15000);
     this._timer2 = setInterval(() => this._fakeTelemetry(), 4000);
     for (let i = 0; i < 4; i++) this._fakeTelemetry();

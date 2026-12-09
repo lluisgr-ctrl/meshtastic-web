@@ -165,18 +165,28 @@ class Panel {
 
     ev.onDeviceStatus.subscribe((st) => {
       if (this.state !== s) return;
+      // La librería a veces vuelve a "enlazando" (5) estando ya lista: si la conexión sigue viva, se ignora.
+      if (st === 5 && s.status === 7 && s.transport) { this.addLog("Aviso de reconexión del enlace ignorado (la radio sigue lista)"); setTimeout(() => this.state === s && s.status === 7 && d.updateDeviceStatus(7), 0); return; }
       s.status = st;
       this.addLog("Estado: " + (STATUS[st] || st));
       if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); }
       if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
       if (st === 7 && kind === "ble") { d.setHeartbeatInterval(60 * 1000); this.retries = 0; }
-      if (kind === "ble" && (st === 5 || st === 6) && !s.blePoll) {
-        // Si la radio deja de avisar a mitad de la carga, se sigue leyendo; a los 30 s se vuelve a pedir la configuración.
-        const t0 = Date.now(); let asked = false;
-        s.blePoll = setInterval(() => {
-          if (this.state !== s || s.status === 7 || s.status === 2) { clearInterval(s.blePoll); return; }
-          s.transport?.readFromRadio?.();
-          if (!asked && Date.now() - t0 > 30000) { asked = true; this.addLog("La radio no terminó de cargar; se vuelve a pedir la configuración"); d.configure().catch(() => {}); }
+      if ((st === 5 || st === 6) && !s.loadWatch) {
+        // Vigilante de carga. Por Bluetooth se sigue leyendo aunque la radio deje de avisar.
+        // Si la radio no manda el "fin de carga" (se pierde a veces con muchos nodos), se vuelve a pedir
+        // cada 30 s, y si ya hay datos y lleva 10 s sin mandar configuración, se da por lista.
+        const t0 = Date.now(); let asks = 0;
+        s.loadWatch = setInterval(() => {
+          if (this.state !== s || s.status === 7 || s.status === 2) { clearInterval(s.loadWatch); s.loadWatch = null; return; }
+          if (kind === "ble") s.transport?.readFromRadio?.();
+          const quiet = Date.now() - (s.cfgT || t0);
+          const hasData = s.myNum && s.nodes.size > 0 && s.lora;
+          if (hasData && quiet > 10000 && (s.meshT > t0 || Date.now() - t0 > 40000)) {
+            this.addLog("La radio no confirmó el fin de carga, pero ya ha mandado sus datos: se da por lista");
+            d.updateDeviceStatus(7); return;
+          }
+          if (Date.now() - t0 > 30000 * (asks + 1) && asks < 3) { asks++; this.addLog(`La radio no terminó de cargar; se vuelve a pedir la configuración (${asks}/3)`); d.configure().catch(() => {}); }
         }, 1500);
       }
       updateWakeLock();
@@ -186,6 +196,9 @@ class Panel {
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
+    const touch = () => { s.cfgT = Date.now(); };
+    ev.onConfigPacket.subscribe(touch); ev.onModuleConfigPacket.subscribe(touch); ev.onChannelPacket.subscribe(touch); ev.onNodeInfoPacket.subscribe(touch);
+    ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
       s.myNum = m.myNodeNum; loadMessages(this);
       try { for (const [num, p] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) this.getNode(Number(num)).ping = p; } catch {}
