@@ -97,6 +97,7 @@ export function renderMap(ctx) {
     m.bindPopup(`<b>${ctx.esc(n.longName || ctx.hexId(n.num))}</b><br>${ctx.hexId(n.num)}<br>${n.snr ? "SNR " + n.snr.toFixed(1) + " dB<br>" : ""}${n.alt ? n.alt + " m<br>" : ""}${n.lastHeard ? new Date(n.lastHeard).toLocaleString() : ""}`);
     ctx.layer.addLayer(m);
     pts.push([n.lat, n.lon]);
+    if (ctx.mapFocus === n.num) { ctx.mapFocus = null; ctx.map._fitted = true; ctx.map.setView([n.lat, n.lon], 14); setTimeout(() => m.openPopup(), 100); }
   }
   // Líneas de vecinos (si los nodos envían Neighbor Info)
   for (const [from, list] of s.neighbors) {
