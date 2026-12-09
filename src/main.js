@@ -561,14 +561,15 @@ class Panel {
     for (const n of nodes) {
       const card = document.createElement("div");
       const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
-      card.className = "node" + (fresh ? "" : " stale") + (n.fav ? " fav" : "");
+      const rc = reach(n);
+      card.className = "node r-" + rc.cls + (fresh ? "" : " stale") + (n.fav ? " fav" : "");
       const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || (n.hwModel ? "modelo nº " + n.hwModel : "");
       const sig = signal(n.snr);
       const hop = n.viaMqtt ? `<span class="hop mqtt" title="Llega por internet (MQTT)">MQTT</span>`
         : n.hops !== undefined ? `<span class="hop h${Math.min(n.hops, 3)}" title="Saltos">${n.hops === 0 ? "Directo" : n.hops + (n.hops === 1 ? " salto" : " saltos")}</span>` : `<span class="hop">? saltos</span>`;
       const sigHtml = sig ? `<span class="sig ${sig.cls}" title="Señal ${sig.label.toLowerCase()}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>${n.snr.toFixed(1)} dB</span>${n.rssi ? `<span class="rssi">${n.rssi} dBm</span>` : ""}` : `<span class="sig">señal —</span>`;
       card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
-        <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small>${n.lastHeard ? "visto " + ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
+        <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small><span class="reach ${rc.cls}" title="${esc(rc.title)}">${rc.label}</span> · ${n.lastHeard ? ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
         <div class="linkq">${hop}${sigHtml}</div>
         <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut adv">${hexId(n.num)}</span>
 </div></div>`;
@@ -724,6 +725,15 @@ function signal(snr) {
 }
 function hexId(num) { return num == null ? "" : "!" + (num >>> 0).toString(16).padStart(8, "0"); }
 function fmtMs(ms) { return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(1) + " s"; }
+// ¿Se le puede llegar ahora? Según cuándo se le oyó por última vez y el último ping.
+function reach(n) {
+  const now = Date.now(), heard = n.lastHeard || 0, p = n.ping && !n.ping.pending ? n.ping : null;
+  if (p && !p.ok && p.t > heard) return { cls: "no", label: "🔴 No responde", title: "El último ping no tuvo respuesta" };
+  if ((p?.ok && now - p.t < 15 * 60e3) || now - heard < 15 * 60e3) return { cls: "ok", label: "🟢 Accesible", title: "Oído o con ping correcto en los últimos 15 min" };
+  if (now - heard < 2 * 3600e3) return { cls: "maybe", label: "🟡 Dudoso", title: "Oído en las últimas 2 h; haz ping para comprobarlo" };
+  return { cls: "no", label: "🔴 No accesible", title: heard ? "No se le oye desde hace más de 2 h" : "Nunca se le ha oído" };
+}
+
 function pingHtml(p) {
   if (p.pending) return `<div class="pingline wait">⏱ haciendo ping…</div>`;
   const when = new Date(p.t).toLocaleString();
