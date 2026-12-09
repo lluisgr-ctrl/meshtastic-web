@@ -82,6 +82,16 @@ class Panel {
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
+      if (e.target.closest(".delConv")) {
+        // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
+        const s = this.state, k = s.current;
+        if (!k.startsWith("dm:")) return;
+        if (!confirm(`¿Borrar el chat con ${this.shortName(Number(k.slice(3)))}? Se quitan la pestaña y sus mensajes (solo en esta app).`)) return;
+        delete s.convs[k]; delete s.unread[k];
+        s.current = "ch:0";
+        saveMessages(this); this.renderAll(); this.toast("Chat borrado");
+        return;
+      }
       if (!e.target.closest(".clearConv")) return;
       const s = this.state, label = this.convList().find((c) => c.key === s.current)?.label || "esta conversación";
       if (!s.convs[s.current]?.length) return this.toast("No hay mensajes que borrar");
@@ -694,7 +704,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹 Vaciar</button>`;
+      this.q(".chatTitle").innerHTML = `<span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = !this.ready();
