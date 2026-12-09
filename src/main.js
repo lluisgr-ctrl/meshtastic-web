@@ -687,7 +687,10 @@ class Panel {
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
       const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
-      head.textContent = app.mode === "easy" ? (m.mine ? "Yo" : this.longName(m.from)) + " · " + fmtTime(m.time) + easyMark
+      if (app.mode === "easy" && !m.mine) {
+        const ln = this.longName(m.from), sn = this.shortName(m.from);
+        head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}`;
+      } else head.textContent = app.mode === "easy" ? "Yo · " + fmtTime(m.time) + easyMark
         : (m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
@@ -735,7 +738,29 @@ class Panel {
     }[sort];
     // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
     const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
+    if (easy) return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || rk(a) - rk(b) || by(a, b)), total: all.length };
     return { list: list.sort((a, b) => rk(a) - rk(b) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
+  }
+
+  // Personas en modo Basic: nombre corto grande, nombre largo debajo, estado claro, ★, Probar y Mensaje.
+  renderNodesEasy(nodes) {
+    const el = this.q(".nodes");
+    for (const n of nodes) {
+      const rc = reach(n), card = document.createElement("div");
+      card.className = "node easyn r-" + rc.cls + (n.fav ? " fav" : "");
+      const p = n.ping;
+      const test = !p ? "" : p.pending ? `<div class="etest wait">⏳ Probando…</div>`
+        : p.ok ? `<div class="etest ok">✅ Responde · ${ago(p.t)}</div>`
+        : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
+      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}</div>
+        <div class="esub">${esc(n.longName || "")}</div>
+        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
+        <div class="ebtns"><button class="msgbtn">💬 Mensaje</button><button class="etestbtn">📶 Probar</button></div>`;
+      card.querySelector(".estar").onclick = () => this.toggleFav(n);
+      card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
+      card.querySelector(".etestbtn").onclick = () => this.probe(n, "ping");
+      el.append(card);
+    }
   }
 
   renderNodes() {
@@ -744,6 +769,7 @@ class Panel {
     const { list: nodes, total } = this.visibleNodes();
     this.q(".nodeShown").textContent = total ? `${nodes.length}/${total}` : "";
     el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? "Ningún nodo coincide con el filtro." : "Esperando nodos…"}</p>`;
+    if (app.mode === "easy") return this.renderNodesEasy(nodes);
     for (const n of nodes) {
       const card = document.createElement("div");
       const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
