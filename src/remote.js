@@ -563,7 +563,7 @@ export function renderRemoteTab(ctx) {
   const legacy = lsGet(LS_REMOTES);
   for (const [n, v] of Object.entries(legacy)) if (!pairs.some((p) => p.target === Number(n))) pairs.push({ boss: null, bossName: "una de tus radios", target: Number(n), targetName: v.name, t: v.t });
   if (Object.keys(legacy).length) lsSet(LS_REMOTES, {});
-  pairs.forEach((p) => { const nm = nameForKey(p.boss); if (nm) p.bossName = nm; const n = s.nodes.get(p.target); if (n?.longName) p.targetName = n.longName; });
+  pairs.forEach((p) => { const nm = nameForKey(p.boss); if (nm) p.bossName = nm; const n = s.nodes.get(p.target); if (n?.shortName || n?.longName) p.targetName = n.shortName || n.longName; });
   pairsSet(pairs);
 
   const short = (n) => ctx.esc(n.replace(/^Meshtastic\s+/i, ""));

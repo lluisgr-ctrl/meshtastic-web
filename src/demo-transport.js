@@ -42,9 +42,22 @@ export class DemoTransport {
       if (p.payloadVariant.case === "decoded" && p.to !== this.myNum && p.to !== BROADCAST) {
         if (p.payloadVariant.value.portnum === 6) setTimeout(() => this._remoteAdmin(p), 1200);
         if (p.payloadVariant.value.portnum === 2) setTimeout(() => this._remoteHw(p), 1000);
+        if ([3, 70].includes(p.payloadVariant.value.portnum) && p.to !== 0x0abc0001) setTimeout(() => this._reply(p), 1600);
       }
       setTimeout(() => this._ack(p), 700 + Math.random() * 800);
     }
+  }
+
+  // Respuesta de un nodo falso a traceroute (70) o petición de posición (3).
+  _reply(p) {
+    const n = FAKE_NODES.find((x) => x.num === p.to);
+    if (!n) return;
+    const port = p.payloadVariant.value.portnum;
+    const relays = FAKE_NODES.filter((x) => x.num !== n.num && x.hops === 0).slice(0, n.hops).map((x) => x.num);
+    const payload = port === 70
+      ? toBinary(M.RouteDiscoverySchema, create(M.RouteDiscoverySchema, { route: relays, routeBack: relays }))
+      : toBinary(M.PositionSchema, create(M.PositionSchema, { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7), time: Math.trunc(Date.now() / 1000) }));
+    this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: this.myNum, id: rand(), channel: 0, rxSnr: n.snr, payloadVariant: { case: "decoded", value: { portnum: port, payload, requestId: p.id } } } } });
   }
 
   _sendConfig(configId) {
@@ -88,7 +101,7 @@ export class DemoTransport {
     const unreachable = p.to === 0x0abc0001; // "Nodo Viejo Sur" nunca responde (MAX_RETRANSMIT)
     const routing = toBinary(M.RoutingSchema, create(M.RoutingSchema, { variant: { case: "errorReason", value: unreachable ? M.Routing_Error.MAX_RETRANSMIT : 0 } }));
     this._emit({ payloadVariant: { case: "packet", value: {
-      from: p.to === BROADCAST || unreachable ? this.myNum : p.to, to: this.myNum, id: rand(), channel: p.channel,
+      from: p.to === BROADCAST || unreachable || localStorage.getItem("mesh.demoRelay") ? this.myNum : p.to, to: this.myNum, id: rand(), channel: p.channel,
       payloadVariant: { case: "decoded", value: { portnum: 5, payload: routing, requestId: p.id } },
     } } });
   }
