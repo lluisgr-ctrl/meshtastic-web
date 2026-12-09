@@ -134,7 +134,7 @@ class Panel {
     });
     ev.onNodeInfoPacket.subscribe((n) => {
       const node = this.getNode(n.num);
-      if (n.user) Object.assign(node, userFields(n.user));
+      if (n.user) { Object.assign(node, userFields(n.user)); rememberName(n.num, n.user); }
       if (n.position) Object.assign(node, posFields(n.position));
       if (n.deviceMetrics?.batteryLevel) node.battery = n.deviceMetrics.batteryLevel;
       if (n.num === s.myNum && n.deviceMetrics) s.selfMetrics = n.deviceMetrics;
@@ -145,7 +145,7 @@ class Panel {
       node.fav = !!n.isFavorite;
       this.renderSoon();
     });
-    ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); this.renderSoon(); });
+    ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onPositionPacket.subscribe((p) => { Object.assign(this.getNode(p.from), posFields(p.data)); this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
       if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) this.getNode(p.from).battery = p.data.variant.value.batteryLevel;
@@ -205,10 +205,16 @@ class Panel {
     if (!n.has(num)) n.set(num, { num });
     return n.get(num);
   }
+  shortName(num) {
+    const n = this.state.nodes.get(num), c = NAMES[num];
+    return n?.shortName || c?.[1] || n?.longName || c?.[0] || hexId(num);
+  }
+
   nodeName(num) {
     if (num === BROADCAST) return "Todos";
     const n = this.state.nodes.get(num);
-    return n?.longName || n?.shortName || hexId(num);
+    const c = NAMES[num];
+    return n?.longName || n?.shortName || c?.[0] || c?.[1] || hexId(num);
   }
   hexId(num) { return hexId(num); }
   esc(s) { return esc(s); }
@@ -380,7 +386,7 @@ class Panel {
     for (const c of chans) items.push({ key: "ch:" + c.index, label: "# " + c.name });
     const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
     if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
-    for (const k of dmKeys) items.push({ key: k, label: "@ " + this.nodeName(Number(k.slice(3))) });
+    for (const k of dmKeys) { const num = Number(k.slice(3)); items.push({ key: k, label: "@ " + this.shortName(num), title: "Privado con " + this.nodeName(num) }); }
     // La conversación con el mensaje más reciente, primero (a la izquierda / arriba).
     const lastT = (k) => { const l = s.convs[k]; return l?.length ? l[l.length - 1].time || 0 : 0; };
     items.forEach((it, i) => (it.i = i));
@@ -402,6 +408,7 @@ class Panel {
       const b = document.createElement("button");
       b.className = "conv" + (c.key === this.state.current ? " on" : "");
       b.textContent = c.label;
+      if (c.title) b.title = c.title;
       const u = this.state.unread[c.key];
       if (u) { const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = u; b.append(badge); }
       b.onclick = () => this.openConv(c.key);
@@ -729,3 +736,16 @@ $("#btnInstall").onclick = async () => {
   installEvt = null;
   $("#btnInstall").hidden = true;
 };
+
+// Nombres de nodos recordados entre sesiones: si la radio aún no ha mandado la info de un nodo
+// (o ya no lo tiene en su lista), la conversación sigue mostrando su nombre en vez del ID.
+const NAMES = (() => { try { return JSON.parse(localStorage.getItem("mesh.names")) || {}; } catch { return {}; } })();
+let namesTimer = null;
+function rememberName(num, u) {
+  if (!u?.longName && !u?.shortName) return;
+  const prev = NAMES[num];
+  if (prev && prev[0] === u.longName && prev[1] === u.shortName) return;
+  NAMES[num] = [u.longName || "", u.shortName || ""];
+  clearTimeout(namesTimer);
+  namesTimer = setTimeout(() => { try { localStorage.setItem("mesh.names", JSON.stringify(NAMES)); } catch {} }, 2000);
+}
