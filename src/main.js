@@ -24,6 +24,7 @@ class Panel {
   constructor() {
     this.root = $("#panelTpl").content.firstElementChild.cloneNode(true);
     this.color = COLORS.find((c) => !app.panels.some((p) => p.color === c)) || COLORS[0];
+    this.root.addEventListener("pointerdown", () => { if (app.active !== this) { app.active = this; renderRadioTabs(); this.markSeen(); } }, true);
     this.root.style.setProperty("--pc", this.color);
     this.state = this.freshState();
     this.cfgSection = "user";
@@ -88,10 +89,16 @@ class Panel {
     Adv.bindMaintenance(this);
   }
 
+  // ¿Es la radio que estás usando? Con varias, solo la última que has tocado (o la visible en el móvil).
+  inFocus() {
+    if (document.hidden || this.root.classList.contains("mhide")) return false;
+    return app.panels.length < 2 || app.active === this;
+  }
+
   // Al volver a ver la conversación abierta, se marca como leída.
   markSeen() {
     const s = this.state;
-    if (s.tab === "chat" && !document.hidden && !this.root.classList.contains("mhide") && s.unread[s.current]) { delete s.unread[s.current]; updateAppBadge(); this.renderSoon(); }
+    if (s.tab === "chat" && this.inFocus() && s.unread[s.current]) { delete s.unread[s.current]; updateAppBadge(); this.renderSoon(); }
   }
 
   setTab(t) {
@@ -285,7 +292,7 @@ class Panel {
     if (list.length > 500) list.splice(0, list.length - 500);
     // Cuenta como no leído si no lo estás viendo: otra conversación, otra pestaña, otra radio
     // (en el móvil solo se ve una) o la app en segundo plano / pantalla apagada.
-    const seeing = s.tab === "chat" && s.current === key && !document.hidden && !this.root.classList.contains("mhide");
+    const seeing = s.tab === "chat" && s.current === key && this.inFocus();
     if (!mine && !seeing) { s.unread[key] = (s.unread[key] || 0) + 1; updateAppBadge(); }
     if (!mine && document.hidden) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
@@ -503,7 +510,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹</button>`;
+      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹 Vaciar</button>`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = s.status !== 7;

@@ -48,7 +48,7 @@
     .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
     .tabs button { padding-top:4px; padding-bottom:4px; }
   }
-  @media (max-width: 600px) { header.top h1 small { display:none; } header.top h1 { font-size:16px; } }
+  @media (max-width: 600px) { .chatTitle .kind { display:none; } header.top h1 small { display:none; } header.top h1 { font-size:16px; } }
   @media (min-width: 901px) { #radioTabs { display:none !important; } }
   @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:1fr; } #panels .panel.mhide { display:none; } }
   .panel { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; background:var(--bg); border-top:3px solid var(--pc); }
@@ -92,8 +92,10 @@
   .chat { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
   .chatTitle { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:5px 10px; font-size:13px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--pc) 12%, var(--panel)); }
   .chatTitle .me { font-weight:700; color:var(--pc); white-space:nowrap; }
-  .chatTitle .to { font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .chatTitle .clearConv { margin-left:auto; padding:2px 8px; font-size:12px; }
+  .chatTitle .to { font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+  .chatTitle { flex-wrap:nowrap !important; }
+  .chatTitle .me { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+  .chatTitle .clearConv { margin-left:auto; padding:2px 8px; font-size:12px; white-space:nowrap; flex:none; }
   .chatTitle .kind { font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:4px; padding:0 5px; }
   .messages { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:12px; display:flex; flex-direction:column; gap:8px; }
   .msg { max-width:80%; padding:8px 11px; border-radius:12px; background:var(--panel); border:1px solid var(--line); word-wrap:break-word; white-space:pre-wrap; }
