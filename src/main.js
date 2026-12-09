@@ -64,6 +64,14 @@ class Panel {
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => this.disconnect();
     this.q(".btnReconn").onclick = () => this.reconnectNow();
+    this.q(".nodeRefresh").onclick = async () => {
+      const s = this.state;
+      if (!this.ready()) return this.toast("Espera a que la radio esté Lista");
+      this.toast("Pidiendo la lista de nodos a la radio…");
+      this.addLog("Actualizando nodos");
+      try { await s.device.configure(); this.toast(`Lista actualizada: ${s.nodes.size - 1} nodos`); }
+      catch (e) { this.toast("No se pudo actualizar: " + (e?.message || e)); }
+    };
     this.q(".btnClose").onclick = () => closePanel(this);
     this.qa(".tabs button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
     this.q(".sendBtn").onclick = () => this.send();
