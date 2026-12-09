@@ -478,7 +478,7 @@ class Panel {
         <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small>${n.lastHeard ? "visto " + ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
         <div class="linkq">${hop}${sigHtml}</div>
         <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut adv">${hexId(n.num)}</span>
-        ${n.lat ? `<br>📍 <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(5)}, ${n.lon.toFixed(5)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : ""}</div></div>`;
+</div></div>`;
       card.querySelector(".star").onclick = () => this.toggleFav(n);
       const actions = document.createElement("div");
       actions.className = "nact";
@@ -492,6 +492,7 @@ class Panel {
       sub.append(tbtn("Posición", "Pedir su posición", () => this.devCall(() => s.device.requestPosition(n.num), "Petición de posición enviada")));
       actions.append(sub);
       if (n.ping) actions.insertAdjacentHTML("beforeend", pingHtml(n.ping));
+      if (n.lat) actions.insertAdjacentHTML("beforeend", `<div class="posline">📍 <a target="_blank" rel="noopener" title="Ver en el mapa${n.alt ? " · altitud " + n.alt + " m" : ""}" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a></div>`);
       const sub2 = document.createElement("div");
       sub2.className = "nsub";
       if (app.mode === "advanced") {
