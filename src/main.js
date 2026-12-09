@@ -360,15 +360,17 @@ class Panel {
     if (!n.has(num)) n.set(num, { num });
     return n.get(num);
   }
+  // En toda la app se usa el nombre corto (en el móvil no cabe el largo). Sin nombre: "!" + 4 últimas cifras del ID,
+  // como hace Meshtastic. El largo queda para la tarjeta del nodo y para las ayudas al pasar el dedo.
   shortName(num) {
-    const n = this.state.nodes.get(num), c = NAMES[num];
-    return n?.shortName || c?.[1] || n?.longName || c?.[0] || hexId(num);
-  }
-
-  nodeName(num) {
     if (num === BROADCAST) return "Todos";
-    const n = this.state.nodes.get(num);
-    const c = NAMES[num];
+    const n = this.state.nodes.get(num), c = NAMES[num];
+    return n?.shortName || c?.[1] || n?.longName || c?.[0] || "!" + hexId(num).slice(-4);
+  }
+  nodeName(num) { return this.shortName(num); }
+  longName(num) {
+    if (num === BROADCAST) return "Todos";
+    const n = this.state.nodes.get(num), c = NAMES[num];
     return n?.longName || n?.shortName || c?.[0] || c?.[1] || hexId(num);
   }
   hexId(num) { return hexId(num); }
@@ -538,7 +540,8 @@ class Panel {
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
     this.q(".btnReconn").hidden = !this.last;
-    this.q(".pname").textContent = s.myNum ? this.nodeName(s.myNum) : "Radio sin conectar";
+    this.q(".pname").textContent = s.myNum ? this.shortName(s.myNum) : "Radio sin conectar";
+    this.q(".pname").title = s.myNum ? this.longName(s.myNum) + " · " + hexId(s.myNum) : "";
     this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
     this.q(".btnClose").hidden = app.panels.length < 2;
     this.renderSelfStats();
@@ -583,7 +586,7 @@ class Panel {
     for (const c of chans) items.push({ key: "ch:" + c.index, label: "# " + c.name });
     const dmKeys = Object.keys(s.convs).filter((k) => k.startsWith("dm:"));
     if (s.current.startsWith("dm:") && !dmKeys.includes(s.current)) dmKeys.push(s.current);
-    for (const k of dmKeys) { const num = Number(k.slice(3)); items.push({ key: k, label: "@ " + this.shortName(num), title: "Privado con " + this.nodeName(num) }); }
+    for (const k of dmKeys) { const num = Number(k.slice(3)); items.push({ key: k, label: "@ " + this.shortName(num), title: "Privado con " + this.longName(num) }); }
     // La conversación con el mensaje más reciente, primero (a la izquierda / arriba).
     const lastT = (k) => { const l = s.convs[k]; return l?.length ? l[l.length - 1].time || 0 : 0; };
     items.forEach((it, i) => (it.i = i));
@@ -630,6 +633,7 @@ class Panel {
       const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
+      if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       head.textContent = (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
@@ -651,7 +655,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<span class="me">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹 Vaciar</button>`;
+      this.q(".chatTitle").innerHTML = `<span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes de esta conversación (solo en esta app)">🧹 Vaciar</button>`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = !this.ready();
