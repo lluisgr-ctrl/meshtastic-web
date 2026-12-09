@@ -88,6 +88,12 @@ class Panel {
     Adv.bindMaintenance(this);
   }
 
+  // Al volver a ver la conversación abierta, se marca como leída.
+  markSeen() {
+    const s = this.state;
+    if (s.tab === "chat" && !document.hidden && !this.root.classList.contains("mhide") && s.unread[s.current]) { delete s.unread[s.current]; updateAppBadge(); this.renderSoon(); }
+  }
+
   setTab(t) {
     if (app.mode === "simple" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
@@ -277,8 +283,11 @@ class Panel {
     if (list.some((x) => x.id === msg.id)) return;
     list.push(msg);
     if (list.length > 500) list.splice(0, list.length - 500);
-    if (!mine && !(s.tab === "chat" && s.current === key)) s.unread[key] = (s.unread[key] || 0) + 1;
-    if (!mine && document.hidden && window.Notification?.permission === "granted") new Notification(this.nodeName(p.from), { body: msg.text });
+    // Cuenta como no leído si no lo estás viendo: otra conversación, otra pestaña, otra radio
+    // (en el móvil solo se ve una) o la app en segundo plano / pantalla apagada.
+    const seeing = s.tab === "chat" && s.current === key && !document.hidden && !this.root.classList.contains("mhide");
+    if (!mine && !seeing) { s.unread[key] = (s.unread[key] || 0) + 1; updateAppBadge(); }
+    if (!mine && document.hidden) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
   }
@@ -438,6 +447,7 @@ class Panel {
     const total = Object.values(this.state.unread).reduce((a, b) => a + b, 0);
     const b = this.q('.tabs [data-tab="chat"]');
     if (b) b.innerHTML = "💬 Mensajes" + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
+    updateAppBadge();
     if (app.panels.length > 1 && this._lastTabKey !== total + ":" + this.state.myNum) { this._lastTabKey = total + ":" + this.state.myNum; renderRadioTabs(); }
   }
 
@@ -755,7 +765,7 @@ function renderRadioTabs() {
     b.style.borderColor = p.color;
     if (p === app.active) b.style.background = `color-mix(in srgb, ${p.color} 45%, var(--panel))`;
     b.innerHTML = `<i style="background:${p.color}"></i>${esc(p.state.myNum ? p.shortName(p.state.myNum) : "Radio " + (app.panels.indexOf(p) + 1))}${unread ? ` <span class="badge tabbadge">${unread}</span>` : ""}`;
-    b.onclick = () => { app.active = p; renderRadioTabs(); p.map?.invalidateSize(); };
+    b.onclick = () => { app.active = p; renderRadioTabs(); p.map?.invalidateSize(); p.markSeen(); };
     nav.append(b);
   }
 }
@@ -847,6 +857,7 @@ async function updateWakeLock() {
 }
 document.addEventListener("visibilitychange", () => {
   updateWakeLock();
+  if (!document.hidden) app.panels.forEach((p) => p.markSeen());
   if (!document.hidden) for (const p of app.panels) if (p.bleDev && !p.state.device) { p.retries = 0; p.reconnect(); }
 });
 
@@ -871,3 +882,18 @@ fitHeight();
 window.visualViewport?.addEventListener("resize", fitHeight);
 window.addEventListener("resize", fitHeight);
 window.addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
+
+// Número en el icono de la app instalada (Android/PC) con el total de mensajes sin leer.
+function updateAppBadge() {
+  const total = app.panels.reduce((a, p) => a + Object.values(p.state.unread).reduce((x, y) => x + y, 0), 0);
+  try { total ? navigator.setAppBadge?.(total) : navigator.clearAppBadge?.(); } catch {}
+}
+// Aviso del sistema con la app en segundo plano. En Android hay que hacerlo a través del service worker.
+async function notify(title, body) {
+  if (window.Notification?.permission !== "granted") return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) return reg.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: "mesh-msg", renotify: true });
+    new Notification(title, { body });
+  } catch {}
+}
