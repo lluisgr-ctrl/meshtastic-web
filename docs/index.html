@@ -785,7 +785,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .empty { color:var(--mut); text-align:center; margin-top:30px; }
 
   /* Nodos */
-  .nodes { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:10px; }
+  .nodes { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap:10px; }
   .node, .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
   .card { margin-bottom:10px; }
   .nrow { display:flex; gap:8px; align-items:center; }
@@ -811,7 +811,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .bars i { width:3px; background:#4a5666; border-radius:1px; }
   .bars i:nth-child(1) { height:4px; } .bars i:nth-child(2) { height:6px; } .bars i:nth-child(3) { height:9px; } .bars i:nth-child(4) { height:11px; }
   .bars i.on { background:currentColor; }
-  .nodes .node { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:10px; align-items:center; padding:8px 10px; }
+  .nodes .node { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:10px; align-items:center; padding:8px 10px; min-width:0; overflow:hidden; }
   .nodes { align-items:start; }
   .nmain { min-width:0; }
   .nmain .ninfo b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -828,7 +828,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .nact .msgbtn { white-space:nowrap; padding:5px 8px; font-weight:600; background:#24513a; border-color:#2f8f5a; }
   .nact .tiny { flex:none; padding:3px 4px; font-size:11px; color:var(--mut); }
   .nact .tiny:hover { color:var(--text); }
-  @media (max-width:600px){ .nact{width:128px} .nact .tiny{padding:3px 2px;font-size:10px} }
+  @media (max-width:600px){ .nact{width:112px} .nact .tiny{padding:3px 2px;font-size:10px} .nact .msgbtn{font-size:13px;padding:4px 6px} .nact .nsub{flex-wrap:wrap} .nact .nsub .tiny{flex:1 1 auto} .nodes .node{gap:6px;padding:7px 8px} .avatar{min-width:36px;font-size:10px} .nmain .linkq{gap:5px;font-size:12px} }
 
   /* Radio */
   table { border-collapse:collapse; width:100%; }
@@ -960,7 +960,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </head>
 <body>
 <header class="top">
-  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261209-2242</small></h1>
+  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261209-2246</small></h1>
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
   <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
   <label class="moreopts" title="Muestra los modos Simple y Advanced (se recuerda)"><input type="checkbox" id="chkModes"> Más opciones</label>
