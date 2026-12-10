@@ -228,12 +228,17 @@ function renderChannels(ctx, body) {
       <label class="frow"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="frow"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
       <label class="frow"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
-      <div class="frow"><span></span><span class="btns"><button type="button" data-psk="rand">Clave aleatoria</button><button type="button" data-psk="def">Por defecto</button><button type="button" data-psk="none">Sin cifrar</button></span></div>
+      <div class="frow"><span></span><span class="btns"><button type="button" data-psk="rand">Clave aleatoria</button><button type="button" data-psk="def">Por defecto</button><button type="button" data-psk="none">Sin cifrar</button><button type="button" data-psk="pass" title="Convierte una contraseña escrita en una clave AES-256 (SHA-256). Da la misma clave que los QR de Clan G.">🔑 Contraseña → clave</button></span></div>
       <label class="frow check"><span>Subir a MQTT (uplink)</span><input data-k="up" type="checkbox" ${st.uplinkEnabled ? "checked" : ""}></label>
       <label class="frow check"><span>Bajar de MQTT (downlink)</span><input data-k="down" type="checkbox" ${st.downlinkEnabled ? "checked" : ""}></label>
       <label class="frow"><span>Precisión de posición (bits, 0 = no compartir, 32 = exacta)</span><input data-k="prec" type="number" min="0" max="32" value="${st.moduleSettings?.positionPrecision ?? 0}"></label>`;
-    f.querySelectorAll("[data-psk]").forEach((b) => (b.onclick = () => {
+    f.querySelectorAll("[data-psk]").forEach((b) => (b.onclick = async () => {
       const inp = f.querySelector('[data-k="psk"]');
+      if (b.dataset.psk === "pass") {
+        const pw = prompt("Contraseña del canal (se convierte en clave; todos deben usar la misma):", /^[A-Za-z0-9+/=]{0,4}$|==?$/.test(inp.value) ? "" : inp.value);
+        if (pw) inp.value = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw))));
+        return;
+      }
       inp.value = b.dataset.psk === "rand" ? b64(crypto.getRandomValues(new Uint8Array(32))) : b.dataset.psk === "def" ? "AQ==" : "";
     }));
     body.append(f);
@@ -248,7 +253,7 @@ function renderChannels(ctx, body) {
       const g = (k) => f.querySelector(`[data-k="${k}"]`);
       let psk;
       try { psk = g("psk").value.trim() ? unb64(g("psk").value) : new Uint8Array(); } catch { throw new Error(`Clave del canal ${i} no es base64 válido`); }
-      if (![0, 1, 16, 32].includes(psk.length)) throw new Error(`La clave del canal ${i} debe tener 0, 1, 16 o 32 bytes`);
+      if (![0, 1, 16, 32].includes(psk.length)) throw new Error(`La clave del canal ${i} no es válida (debe ser base64 de 16 o 32 bytes). Si has escrito una contraseña, pulsa "🔑 Contraseña → clave".`);
       const st = ch.settings ? clone(P.Channel.ChannelSettingsSchema, ch.settings) : create(P.Channel.ChannelSettingsSchema);
       Object.assign(st, { name: g("name").value.trim(), psk, uplinkEnabled: g("up").checked, downlinkEnabled: g("down").checked });
       st.moduleSettings ||= create(P.Channel.ModuleSettingsSchema);
