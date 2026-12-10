@@ -1271,7 +1271,9 @@ function rememberName(num, u) {
 // de "hay datos nuevos" que llegue mientras ya se está leyendo.
 function fixBle(t, log) {
   const st0 = t.emitStatus.bind(t);
+  let sent2 = false;
   t.emitStatus = (next, reason) => {
+    if (next === 2) { if (sent2) return; sent2 = true; } else sent2 = false; // no repetir el aviso de desconexión
     if (next === 2 && reason && reason !== "user") log("Bluetooth desconectado: " + ({ "gatt-disconnected": "la radio o el móvil cortaron la conexión", "notify-failed": "no se pudieron activar los avisos", "write-error": "fallo al escribir", "read-error": "fallo al leer" }[reason] || reason));
     st0(next, reason);
   };
