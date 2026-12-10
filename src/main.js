@@ -83,6 +83,7 @@ class Panel {
     this.q(".sendBtn").onclick = () => this.send();
     this.q(".statsAll").onclick = () => this.sendStats(null);
     this.setupEmoji();
+    this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
@@ -554,6 +555,48 @@ class Panel {
       if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
       this.addLog("Fallo al enviar: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
     }
+  }
+
+  // 📍 Envía la posición de MI radio solo a la conversación abierta (canal o privado).
+  // Respeta la precisión del canal; si el canal la tiene a 0 (no compartir) pregunta antes.
+  async sendMyPos() {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    const me = s.nodes.get(s.myNum) || {};
+    if (!me.lat && !me.lon) return this.toast("Tu radio no tiene posición todavía (sin señal GPS o sin posición fija). Sal al exterior o pon una posición fija.");
+    const [type, val] = s.current.split(":");
+    const dm = type === "dm";
+    const dest = dm ? Number(val) : "broadcast";
+    const channel = type === "ch" ? Number(val) : 0;
+    const where = dm ? this.nodeName(dest) : "#" + (s.channels.get(channel)?.name || "canal " + channel);
+    let prec = 32;
+    if (!dm) {
+      const cs = s.channelsRaw.get(channel)?.settings;
+      const cp = cs?.moduleSettings?.positionPrecision;
+      if (cs && !cp) {
+        if (!confirm(`El canal ${where} tiene la posición desactivada (precisión 0).\n¿Enviar tu posición exacta a ${where} igualmente?`)) return;
+      } else if (cp) prec = cp;
+    }
+    let latI = me.latI ?? Math.round(me.lat * 1e7), lonI = me.lonI ?? Math.round(me.lon * 1e7);
+    if (prec > 0 && prec < 32) { // mismo redondeo que el firmware
+      const cut = (v) => ((v & (0xffffffff << (32 - prec))) + (1 << (31 - prec))) | 0;
+      latI = cut(latI); lonI = cut(lonI);
+    }
+    const pos = create(Protobuf.Mesh.PositionSchema, { latitudeI: latI, longitudeI: lonI, altitude: me.alt || 0, time: Math.floor(Date.now() / 1000), precisionBits: prec });
+    const d = s.device, gen = d.generateRandId;
+    let id;
+    d.generateRandId = () => (id = gen.call(d));
+    let p;
+    try { p = d.sendPacket(toBinary(Protobuf.Mesh.PositionSchema, pos), Protobuf.Portnums.PortNum.POSITION_APP, dest, channel, true, false); }
+    finally { d.generateRandId = gen; }
+    const err = prec < 32 ? ` (±${fmtPrec(prec)})` : "";
+    const age = me.posT && Date.now() - me.posT > 30 * 60000 ? ` · tomada hace ${Math.round((Date.now() - me.posT) / 60000)} min` : "";
+    const msg = { id, from: s.myNum, to: dm ? dest : 0xffffffff, channel, text: `📍 Mi posición: ${(latI / 1e7).toFixed(5)}, ${(lonI / 1e7).toFixed(5)}${err}${age}`, time: Date.now(), mine: true, status: "sending", pos: true };
+    (s.convs[s.current] ||= []).push(msg);
+    this.addLog(`Posición enviada a ${where}${err}`);
+    this.renderSoon();
+    try { await p; this.setMsgStatus(id, "ack", undefined, true); }
+    catch (e) { this.setMsgStatus(id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true); }
   }
 
   // Texto con mis estadísticas (y cómo recibí su mensaje, si se responde a uno).
@@ -1112,9 +1155,14 @@ function roleHtml(r) {
   const [t, d, c] = ROLES[name] || [name, "", ""];
   return `<span class="role ${c}" title="Rol: ${esc(d || name)}">${esc(t)}</span>`;
 }
+// Error aproximado de una precisión de posición en bits (como la app oficial).
+function fmtPrec(b) {
+  const m = 23905787 / 2 ** b; // ~ medio lado de la celda en metros
+  return m >= 1000 ? Math.round(m / 1000) + " km" : Math.round(m) + " m";
+}
 function posFields(p) {
   if (!p.latitudeI && !p.longitudeI) return {};
-  return { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7, alt: p.altitude };
+  return { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7, alt: p.altitude, latI: p.latitudeI, lonI: p.longitudeI, ...(p.time ? { posT: p.time * 1000 } : {}) };
 }
 // Calidad de señal a partir del SNR (aprox.: LoRa decodifica hasta unos -20 dB con LongFast).
 function signal(snr) {
