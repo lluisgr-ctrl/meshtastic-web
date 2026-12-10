@@ -120,6 +120,13 @@
   .statsAll { padding:8px 10px; }
   .composer { flex:none; display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
   .composer textarea { flex:1; resize:none; height:44px; padding:10px; }
+  .composer { position:relative; }
+  .emojiBtn { font-size:20px; padding:4px 8px; }
+  .emojiPop { position:absolute; bottom:100%; left:8px; right:8px; max-width:420px; max-height:260px; overflow:auto; background:var(--card, #1b2430); border:1px solid var(--line); border-radius:10px; padding:6px; display:grid; grid-template-columns:repeat(auto-fill, minmax(38px,1fr)); gap:2px; z-index:20; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+  .emojiPop[hidden] { display:none; }
+  .emojiPop button { font-size:22px; padding:4px 0; background:none; border:0; cursor:pointer; border-radius:6px; min-height:0; }
+  .emojiPop button:hover { background:rgba(127,127,127,.2); }
+  .emojiPop .eh { grid-column:1/-1; font-size:11px; opacity:.6; padding:4px 2px 0; }
   .empty { color:var(--mut); text-align:center; margin-top:30px; }
 
   /* Nodos */
@@ -362,6 +369,8 @@
         <div class="chatTitle"></div>
         <div class="messages"></div>
         <div class="composer">
+          <div class="emojiPop" hidden></div>
+          <button class="emojiBtn" title="Emojis">😀</button>
           <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="200"></textarea>
           <button class="statsAll" title="Enviar mis estadísticas (batería, uso del canal, nodos) a esta conversación" disabled>📊</button>
           <button class="sendBtn primary" disabled>Enviar</button>

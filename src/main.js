@@ -82,6 +82,7 @@ class Panel {
     this.qa(".tabs button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
     this.q(".sendBtn").onclick = () => this.send();
     this.q(".statsAll").onclick = () => this.sendStats(null);
+    this.setupEmoji();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
@@ -501,6 +502,35 @@ class Panel {
     const why = { MAX_RETRANSMIT: "no confirmó", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", DUTY_CYCLE_LIMIT: "límite de emisión", TOO_LARGE: "muy largo" }[name] || name;
     this.setMsgStatus(m.id, "error", why);
     this.addLog(`Mensaje sin confirmar (${why})`);
+  }
+
+  // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
+  setupEmoji() {
+    const pop = this.q(".emojiPop"), btn = this.q(".emojiBtn"), input = this.q(".msgInput");
+    const SETS = [
+      ["Caras", "😀 😂 🤣 😊 😍 😘 😉 😎 🤔 😅 😇 🙂 🙃 😴 😢 😭 😡 🤯 😱 🥶 🥵 🤢 🤗 🤫 🙄 😬 🥳 😷"],
+      ["Gestos", "👍 👎 👌 ✌️ 🤞 👏 🙏 💪 👋 🤝 ☝️ 👀 ❤️ 💔 🔥 ⭐ ✨ 💯 ✅ ❌ ⚠️ ❓ ❗ 🆗 🆘"],
+      ["Radio y campo", "📡 📻 🔋 🪫 ⚡ 📶 🛰️ 📍 🗺️ 🧭 ⛰️ 🏕️ 🌲 🚶 🥾 🚗 🏍️ 🚲 🏠 ⛺ 🔦 🧯 🩹 🚑"],
+      ["Tiempo", "☀️ 🌤️ ☁️ 🌧️ ⛈️ ❄️ 🌫️ 💨 🌙 🌡️ 🌊"],
+      ["Otros", "🍺 🍻 ☕ 🍕 🍔 🎉 🎂 🐕 🐈 🐇 ⏰ 📞 📷 🔑 🛠️ 💡 🆒"],
+    ];
+    const recent = () => { try { return JSON.parse(localStorage.getItem("mesh.emojiRecent") || "[]"); } catch { return []; } };
+    const draw = () => {
+      const r = recent();
+      const sec = (t, list) => `<div class="eh">${t}</div>` + list.map((e) => `<button type="button">${e}</button>`).join("");
+      pop.innerHTML = (r.length ? sec("Recientes", r) : "") + SETS.map(([t, l]) => sec(t, l.split(" "))).join("");
+    };
+    btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) draw(); pop.hidden = !pop.hidden; };
+    pop.onclick = (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      e.stopPropagation();
+      const em = b.textContent, a = input.selectionStart ?? input.value.length, z = input.selectionEnd ?? a;
+      input.value = input.value.slice(0, a) + em + input.value.slice(z);
+      input.selectionStart = input.selectionEnd = a + em.length;
+      localStorage.setItem("mesh.emojiRecent", JSON.stringify([em, ...recent().filter((x) => x !== em)].slice(0, 16)));
+      if (!matchMedia("(pointer:coarse)").matches) input.focus();
+    };
+    document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".emojiPop")) pop.hidden = true; });
   }
 
   async send() {
