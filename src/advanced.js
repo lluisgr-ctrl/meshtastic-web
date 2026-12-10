@@ -224,7 +224,7 @@ function renderChannels(ctx, body) {
     const st = ch.settings || create(P.Channel.ChannelSettingsSchema);
     const f = document.createElement("form");
     f.className = "pform chan";
-    f.innerHTML = `<div class="chhead">Canal ${i}</div>
+    f.innerHTML = `<div class="chhead">Canal ${i}${i > 0 && ch.role !== 0 ? ` <button type="button" class="small delch" title="Quitar este canal de la radio">🗑️ Borrar canal</button>` : ""}</div>
       <label class="frow"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="frow"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
       <label class="frow"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
@@ -241,6 +241,18 @@ function renderChannels(ctx, body) {
       }
       inp.value = b.dataset.psk === "rand" ? b64(crypto.getRandomValues(new Uint8Array(32))) : b.dataset.psk === "def" ? "AQ==" : "";
     }));
+    const del = f.querySelector(".delch");
+    if (del) del.onclick = async () => {
+      if (!confirm(`¿Borrar el canal ${i} "${st.name || "Canal " + i}" de la radio? Dejarás de recibir sus mensajes.`)) return;
+      const nc = create(P.Channel.ChannelSchema, { index: i, role: 0, settings: create(P.Channel.ChannelSettingsSchema) });
+      del.disabled = true; del.textContent = "Borrando…";
+      try {
+        await adminBatch(ctx, [() => s.device.setChannel(nc)], false);
+        s.channelsRaw.set(i, nc); s.channels.delete(i);
+        ctx.toast(`Canal ${i} borrado`);
+      } catch (e) { ctx.toast("No se pudo borrar: " + (e?.message || e)); }
+      setTimeout(() => { renderConfig(ctx); ctx.renderAll?.(); }, 0);
+    };
     body.append(f);
     forms.push([i, ch, f]);
   }
