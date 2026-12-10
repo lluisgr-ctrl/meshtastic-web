@@ -6,6 +6,7 @@ import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import { create, clone, toBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
+import { attachHelp } from "./help.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 
 const P = Protobuf;
@@ -183,7 +184,7 @@ export function renderConfig(ctx) {
   body.innerHTML = `<h3>${title}</h3>${value ? "" : `<p class="warn">La radio no ha enviado esta sección (puede que su firmware no la tenga). Se muestran valores por defecto.</p>`}`;
   const form = document.createElement("form");
   form.className = "pform";
-  renderForm(form, field.message, value || create(field.message), { readOnly: ctx.cfgSection === "security" ? ["publicKey"] : [] });
+  renderForm(form, field.message, value || create(field.message), { path: ctx.cfgSection, readOnly: ctx.cfgSection === "security" ? ["publicKey"] : [] });
   body.append(form);
   if (ctx.cfgSection === "security") body.append(securityHelper(ctx, form));
   body.append(saveBar(ctx, async () => {
@@ -200,11 +201,12 @@ function renderUser(ctx, body) {
   const s = ctx.state;
   const u = s.myUser || create(P.Mesh.UserSchema);
   body.innerHTML = `<h3>Usuario</h3><form class="pform">
-    <label class="frow"><span>Nombre largo</span><input id="uLong" maxlength="39" value="${ctx.esc(u.longName || "")}"></label>
-    <label class="frow"><span>Nombre corto (máx. 4)</span><input id="uShort" maxlength="4" value="${ctx.esc(u.shortName || "")}"></label>
-    <label class="frow check"><span>Radioaficionado con licencia (desactiva cifrado)</span><input id="uLic" type="checkbox" ${u.isLicensed ? "checked" : ""}></label>
-    <label class="frow"><span>ID</span><input disabled value="${ctx.esc(u.id || "")}"></label>
-    <label class="frow"><span>Hardware</span><input disabled value="${HW_MODELS[u.hwModel] || P.Mesh.HardwareModel[u.hwModel] || ""}"></label></form>`;
+    <label class="frow" data-help="user.longName"><span>Nombre largo</span><input id="uLong" maxlength="39" value="${ctx.esc(u.longName || "")}"></label>
+    <label class="frow" data-help="user.shortName"><span>Nombre corto (máx. 4)</span><input id="uShort" maxlength="4" value="${ctx.esc(u.shortName || "")}"></label>
+    <label class="frow check" data-help="user.isLicensed"><span>Radioaficionado con licencia (desactiva cifrado)</span><input id="uLic" type="checkbox" ${u.isLicensed ? "checked" : ""}></label>
+    <label class="frow" data-help="user.id"><span>ID</span><input disabled value="${ctx.esc(u.id || "")}"></label>
+    <label class="frow" data-help="user.hwModel"><span>Hardware</span><input disabled value="${HW_MODELS[u.hwModel] || P.Mesh.HardwareModel[u.hwModel] || ""}"></label></form>`;
+  attachHelp(body);
   body.append(saveBar(ctx, async () => {
     const nu = clone(P.Mesh.UserSchema, u);
     Object.assign(nu, { longName: body.querySelector("#uLong").value.trim(), shortName: body.querySelector("#uShort").value.trim(), isLicensed: body.querySelector("#uLic").checked });
@@ -225,13 +227,13 @@ function renderChannels(ctx, body) {
     const f = document.createElement("form");
     f.className = "pform chan";
     f.innerHTML = `<div class="chhead">Canal ${i}${i > 0 && ch.role !== 0 ? ` <button type="button" class="small delch" title="Quitar este canal de la radio">🗑️ Borrar canal</button>` : ""}</div>
-      <label class="frow"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-      <label class="frow"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
-      <label class="frow"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
+      <label class="frow" data-help="ch.role"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label class="frow" data-help="ch.name"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
+      <label class="frow" data-help="ch.psk"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
       <div class="frow"><span></span><span class="btns"><button type="button" data-psk="rand">Clave aleatoria</button><button type="button" data-psk="def">Por defecto</button><button type="button" data-psk="none">Sin cifrar</button><button type="button" data-psk="pass" title="Convierte una contraseña en una clave AES-256 (SHA-256). Ojo: la app oficial NO hace esto; si tu grupo escribió la contraseña directamente en el campo de clave, escríbela tú igual, sin este botón.">🔑 Contraseña → clave</button></span></div>
-      <label class="frow check"><span>Subir a MQTT (uplink)</span><input data-k="up" type="checkbox" ${st.uplinkEnabled ? "checked" : ""}></label>
-      <label class="frow check"><span>Bajar de MQTT (downlink)</span><input data-k="down" type="checkbox" ${st.downlinkEnabled ? "checked" : ""}></label>
-      <label class="frow"><span>Precisión de posición (bits, 0 = no compartir, 32 = exacta)</span><input data-k="prec" type="number" min="0" max="32" value="${st.moduleSettings?.positionPrecision ?? 0}"></label>`;
+      <label class="frow check" data-help="ch.up"><span>Subir a MQTT (uplink)</span><input data-k="up" type="checkbox" ${st.uplinkEnabled ? "checked" : ""}></label>
+      <label class="frow check" data-help="ch.down"><span>Bajar de MQTT (downlink)</span><input data-k="down" type="checkbox" ${st.downlinkEnabled ? "checked" : ""}></label>
+      <label class="frow" data-help="ch.prec"><span>Precisión de posición (bits, 0 = no compartir, 32 = exacta)</span><input data-k="prec" type="number" min="0" max="32" value="${st.moduleSettings?.positionPrecision ?? 0}"></label>`;
     f.querySelectorAll("[data-psk]").forEach((b) => (b.onclick = async () => {
       const inp = f.querySelector('[data-k="psk"]');
       if (b.dataset.psk === "pass") {
@@ -253,6 +255,7 @@ function renderChannels(ctx, body) {
       } catch (e) { ctx.toast("No se pudo borrar: " + (e?.message || e)); }
       setTimeout(() => { renderConfig(ctx); ctx.renderAll?.(); }, 0);
     };
+    attachHelp(f);
     body.append(f);
     forms.push([i, ch, f]);
   }

@@ -1,6 +1,7 @@
 // Formulario genérico a partir del descriptor de un mensaje protobuf.
 // Así el modo Advanced muestra TODAS las opciones que trae el firmware sin escribirlas a mano.
 import { create, clone } from "@bufbuild/protobuf";
+import { helpButton } from "./help.js";
 
 const INT64 = new Set([3, 4, 6, 16, 18]);
 const FLOAT = new Set([1, 2]);
@@ -48,7 +49,9 @@ export function renderForm(root, schema, value, opts = {}) {
       fs.className = "sub";
       fs.innerHTML = `<legend>${humanize(f.localName)}</legend>`;
       fs.dataset.field = f.localName;
-      renderForm(fs, f.message, cur || create(f.message), { readOnly: opts.readOnly });
+      renderForm(fs, f.message, cur || create(f.message), { readOnly: opts.readOnly, path: f.localName });
+      const hb = helpButton((opts.path ? opts.path + "." : "") + f.localName);
+      if (hb) { fs.querySelector("legend").append(" ", hb[0]); fs.querySelector("legend").after(hb[1]); }
       root.append(fs);
       continue;
     } else if (f.fieldKind === "enum") {
@@ -76,6 +79,8 @@ export function renderForm(root, schema, value, opts = {}) {
     if (readOnly.has(f.localName)) input.disabled = true;
     row.append(lab, input);
     root.append(row);
+    const hb = helpButton((opts.path ? opts.path + "." : "") + f.localName, f.fieldKind === "enum" ? f.enum : null);
+    if (hb) { lab.append(" ", hb[0]); root.append(hb[1]); }
   }
 }
 

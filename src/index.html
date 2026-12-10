@@ -195,6 +195,10 @@
   .pform { display:flex; flex-direction:column; gap:6px; max-width:620px; }
   .frow { display:grid; grid-template-columns:minmax(140px, 1fr) minmax(0, 1.3fr); gap:10px; align-items:center; font-size:14px; }
   .frow.check input { justify-self:start; width:18px; height:18px; }
+  button.info { background:none; border:0; padding:0 2px; margin:0; font-size:13px; cursor:pointer; opacity:.7; min-height:0; width:auto; }
+  button.info:hover { opacity:1; }
+  .helpbox { font-size:13px; line-height:1.4; background:var(--panel2, rgba(127,127,127,.12)); border-left:3px solid var(--accent, #3b82f6); border-radius:6px; padding:6px 10px; margin:-2px 0 6px; }
+  .helpbox p { margin:0 0 4px; } .helpbox ul { margin:2px 0 0; padding-left:18px; } .helpbox li { margin:2px 0; }
   fieldset.sub { border:1px solid var(--line); border-radius:8px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
   fieldset.sub legend { color:var(--mut); font-size:13px; }
   .chan { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px; }
