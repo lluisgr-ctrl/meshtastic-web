@@ -154,8 +154,21 @@ class Panel {
     try {
       let transport;
       if (kind === "ble") {
-        this.bleDev = await navigator.bluetooth.requestDevice({ filters: [{ services: [TransportWebBluetooth.ServiceUuid] }] });
-        transport = await TransportWebBluetooth.createFromDevice(this.bleDev);
+        const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [TransportWebBluetooth.ServiceUuid] }] });
+        const other = app.panels.find((p) => p !== this && p.bleDev?.id === dev.id && p.state.device);
+        if (other) return this.toast(`Esa radio ya está conectada en el otro panel (${other.shortName(other.state.myNum)}). Elige la otra.`);
+        this.bleDev = dev;
+        // En Windows/PC el primer intento de conexión Bluetooth falla a menudo ("Connection attempt failed"):
+        // se reintenta hasta 3 veces antes de rendirse.
+        for (let i = 1; ; i++) {
+          try { transport = await TransportWebBluetooth.createFromDevice(dev); break; }
+          catch (e) {
+            this.addLog(`Bluetooth: intento ${i} fallido (${e?.name || ""} ${e?.message || e})`);
+            if (i >= 3) throw e;
+            try { dev.gatt?.disconnect(); } catch {}
+            await new Promise((r) => setTimeout(r, 1500 * i));
+          }
+        }
         fixBle(transport, (m) => this.addLog(m));
         this.retries = 0;
         this.last = { kind, dev: this.bleDev };
@@ -169,7 +182,8 @@ class Panel {
       this.attach(transport, kind);
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
-      this.toast("No se pudo conectar: " + (e?.message || e));
+      const hint = /GATT|connect|Connection|NetworkError/i.test(`${e?.name} ${e?.message}`) ? " · ¿Está conectada al móvil u otro equipo? Solo admite uno a la vez." : "";
+      this.toast("No se pudo conectar: " + (e?.message || e) + hint);
       this.addLog("Error de conexión: " + (e?.message || e));
     }
   }
