@@ -125,6 +125,17 @@ function act(ctx, num, label, fn) {
   r.busy = (r.busy || Promise.resolve()).then(async () => {
     rlog(ctx, num, label + "…");
     refresh(ctx, num);
+    // La radio que manda tiene que estar conectada. Si se está reconectando, se espera hasta 30 s.
+    if (!(ctx.state.device && ctx.state.status === 7)) {
+      rlog(ctx, num, "La radio que manda no está conectada; esperando a que se reconecte…");
+      const t0 = Date.now();
+      while (!(ctx.state.device && ctx.state.status === 7) && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 500));
+      if (!(ctx.state.device && ctx.state.status === 7)) {
+        rlog(ctx, num, label + ": ✗ la radio que manda está desconectada. Pulsa 🔄 Reconectar y repite la orden.");
+        ctx.toast(label + ": la radio que manda está desconectada");
+        r.inflight--; refresh(ctx, num); return false;
+      }
+    }
     try { await fn(); rlog(ctx, num, label + ": ✓ hecho"); ctx.toast(label + ": hecho"); return true; }
     catch (e) { rlog(ctx, num, label + ": ✗ " + errText(e)); ctx.toast(label + ": " + errText(e)); return false; }
     finally { r.inflight--; refresh(ctx, num); }
