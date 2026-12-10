@@ -228,7 +228,7 @@ function renderChannels(ctx, body) {
       <label class="frow"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="frow"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
       <label class="frow"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
-      <div class="frow"><span></span><span class="btns"><button type="button" data-psk="rand">Clave aleatoria</button><button type="button" data-psk="def">Por defecto</button><button type="button" data-psk="none">Sin cifrar</button><button type="button" data-psk="pass" title="Convierte una contraseña escrita en una clave AES-256 (SHA-256). Da la misma clave que los QR de Clan G.">🔑 Contraseña → clave</button></span></div>
+      <div class="frow"><span></span><span class="btns"><button type="button" data-psk="rand">Clave aleatoria</button><button type="button" data-psk="def">Por defecto</button><button type="button" data-psk="none">Sin cifrar</button><button type="button" data-psk="pass" title="Convierte una contraseña en una clave AES-256 (SHA-256). Ojo: la app oficial NO hace esto; si tu grupo escribió la contraseña directamente en el campo de clave, escríbela tú igual, sin este botón.">🔑 Contraseña → clave</button></span></div>
       <label class="frow check"><span>Subir a MQTT (uplink)</span><input data-k="up" type="checkbox" ${st.uplinkEnabled ? "checked" : ""}></label>
       <label class="frow check"><span>Bajar de MQTT (downlink)</span><input data-k="down" type="checkbox" ${st.downlinkEnabled ? "checked" : ""}></label>
       <label class="frow"><span>Precisión de posición (bits, 0 = no compartir, 32 = exacta)</span><input data-k="prec" type="number" min="0" max="32" value="${st.moduleSettings?.positionPrecision ?? 0}"></label>`;
@@ -253,6 +253,10 @@ function renderChannels(ctx, body) {
       const g = (k) => f.querySelector(`[data-k="${k}"]`);
       let psk;
       try { psk = g("psk").value.trim() ? unb64(g("psk").value) : new Uint8Array(); } catch { throw new Error(`Clave del canal ${i} no es base64 válido`); }
+      // Igual que el firmware: una clave corta se completa con ceros hasta 16 (o 32) bytes. Así, escribir
+      // "Clanguerrero2026" aquí da la misma clave que escribirlo en la app oficial.
+      if (psk.length > 1 && psk.length < 16) psk = Uint8Array.from([...psk, ...new Uint8Array(16 - psk.length)]);
+      else if (psk.length > 16 && psk.length < 32) psk = Uint8Array.from([...psk, ...new Uint8Array(32 - psk.length)]);
       if (![0, 1, 16, 32].includes(psk.length)) throw new Error(`La clave del canal ${i} no es válida (debe ser base64 de 16 o 32 bytes). Si has escrito una contraseña, pulsa "🔑 Contraseña → clave".`);
       const st = ch.settings ? clone(P.Channel.ChannelSettingsSchema, ch.settings) : create(P.Channel.ChannelSettingsSchema);
       Object.assign(st, { name: g("name").value.trim(), psk, uplinkEnabled: g("up").checked, downlinkEnabled: g("down").checked });
