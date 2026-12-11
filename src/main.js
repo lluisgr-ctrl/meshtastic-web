@@ -710,17 +710,31 @@ class Panel {
     const me = s.nodes.get(s.myNum) || {};
     const parts = [];
     const bat = m.batteryLevel || me.battery;
-    if (bat) parts.push(`<span title="Batería de mi radio${m.voltage ? " · " + m.voltage.toFixed(2) + " V" : ""}">${bat > 100 ? "🔌 USB" : "🔋 " + bat + "%"}${m.voltage ? ` <small>${m.voltage.toFixed(2)} V</small>` : ""}</span>`);
+    if (bat) parts.push(`<span title="${bat > 100 ? "Mi radio está enchufada (por USB o cargador), así que no gasta batería." : `Batería de mi radio: ${bat}%.`}${m.voltage ? `\nVoltaje: ${m.voltage.toFixed(2)} V (una batería de litio llena da unos 4,2 V; por debajo de 3,4 V está casi vacía).` : ""}">${bat > 100 ? "🔌 USB" : "🔋 " + bat + "%"}${m.voltage ? ` <small>${m.voltage.toFixed(2)} V</small>` : ""}</span>`);
     if (s.lastRx) {
       const sig = signal(s.lastRx.snr);
-      parts.push(`<span class="sig ${sig?.cls || ""}" title="Último paquete recibido de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}${s.lastRx.snr ? s.lastRx.snr.toFixed(1) + " dB" : ""}${s.lastRx.rssi ? ` <small>${s.lastRx.rssi} dBm</small>` : ""}</span>`);
+      parts.push(`<span class="sig ${sig?.cls || ""}" title="Señal del último mensaje que oyó mi radio (de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}).\nLas rayitas resumen la calidad: 4 = muy buena, 1 = muy débil.${s.lastRx.snr ? `\nSNR ${s.lastRx.snr.toFixed(1)} dB: cuánto destaca la señal sobre el ruido. Más alto es mejor; por encima de 0 es buena, por debajo de -10 va justa y hacia -20 ya casi no se entiende.` : ""}${s.lastRx.rssi ? `\nRSSI ${s.lastRx.rssi} dBm: fuerza con la que llega. Más cerca de 0 es más fuerte (-60 muy fuerte, -120 muy débil).` : ""}">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}${s.lastRx.snr ? s.lastRx.snr.toFixed(1) + " dB" : ""}${s.lastRx.rssi ? ` <small>${s.lastRx.rssi} dBm</small>` : ""}</span>`);
     }
     const ch = m.channelUtilization ?? l.channelUtilization, air = m.airUtilTx ?? l.airUtilTx;
-    if (ch !== undefined) parts.push(`<span title="Uso del canal: % del tiempo que el canal LoRa está ocupado">📡<span class="lbl"> Canal</span> ${ch.toFixed(1)}%</span>`);
-    if (air !== undefined) parts.push(`<span title="Tiempo de aire que usa mi radio transmitiendo (última hora)">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
+    if (ch !== undefined) parts.push(`<span title="Uso del canal: ${ch.toFixed(1)}% del tiempo el aire está ocupado por alguna radio (la mía o las demás).\nPor debajo de 25% va bien; por encima de 40-50% hay atasco y los mensajes se pierden o tardan.">📡<span class="lbl"> Canal</span> ${ch.toFixed(1)}%</span>`);
+    if (air !== undefined) parts.push(`<span title="TX: ${air.toFixed(1)}% del tiempo que mi radio ha estado transmitiendo en la última hora.\nEn Europa (868 MHz) el límite legal es 10%; si se acerca, la radio deja de enviar un rato.">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
     const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
-    parts.push(`<span title="Nodos oídos en las últimas 2 horas / total">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
+    if (s.kind === "ble" && s.transport?.bleQ) { parts.unshift(`<span class="bleq"></span>`); }
+    parts.push(`<span title="Nodos: ${active} se han oído en las últimas 2 horas, de ${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))} que conoce mi radio en total.\nEl primer número son los que probablemente están activos ahora.">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
     el.innerHTML = parts.join("");
+    if (s.kind === "ble" && s.transport?.bleQ) { s.transport.onQ = () => this.renderBleQ(); this.renderBleQ(); }
+  }
+
+  // Punto de calidad del Bluetooth: verde < 300 ms, amarillo < 1 s, rojo si va muy lenta o no responde.
+  renderBleQ() {
+    const s = this.state, el = this.q(".selfstats .bleq"), q = s.transport?.bleQ;
+    if (!el || !q) return;
+    const silent = Date.now() - q.ok;
+    const [cls, txt] = q.err || silent > 10000 ? ["bad", silent > 10000 ? `sin respuesta desde hace ${Math.round(silent / 1000)} s` : "error al leer"]
+      : q.ms < 300 ? ["good", "buena"] : q.ms < 1000 ? ["mid", "lenta"] : ["bad", "muy lenta"];
+    el.className = "bleq " + cls;
+    el.textContent = "BT";
+    el.title = `Conexión Bluetooth con la radio: ${txt}${q.ms && !q.err ? ` (la radio responde en ~${q.ms} ms)` : ""}.\nVerde < 300 ms · amarillo < 1 s · rojo = muy lenta o sin respuesta.\nSi está roja, acerca el móvil/PC a la radio.`;
   }
 
   // Si la lista inicial de canales llegó incompleta, se pide cada canal que falte (0-7) a la radio.
@@ -1359,7 +1373,18 @@ function fixBle(t, log) {
   const serial = (fn) => (chain = chain.then(fn, fn));
   const rd = t.fromRadioCharacteristic, wr = t.toRadioCharacteristic;
   const read0 = rd.readValue.bind(rd), write0 = wr.writeValue.bind(wr);
-  rd.readValue = () => serial(() => read0());
+  // Calidad del enlace: lo que tarda cada lectura GATT (media móvil). Se muestra en la cabecera (ᛒ de color).
+  t.bleQ = { ms: 0, ok: Date.now(), err: false };
+  const note = (ms, err) => {
+    const q = t.bleQ;
+    if (err) q.err = true; else { q.err = false; q.ok = Date.now(); q.last = ms; q.ms = q.ms ? Math.round(q.ms * 0.7 + ms * 0.3) : ms; }
+    try { t.onQ?.(); } catch {}
+  };
+  rd.readValue = () => serial(async () => {
+    const t0 = performance.now();
+    try { const v = await read0(); note(Math.round(performance.now() - t0)); return v; }
+    catch (e) { note(0, true); throw e; }
+  });
   wr.writeValue = (v) => serial(() => write0(v));
   // Android a veces corta el Bluetooth sin avisar: si la conexión real ya no está, se marca desconectado
   // (y se intenta reconectar) en vez de seguir mostrando "conectado".
