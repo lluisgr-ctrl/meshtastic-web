@@ -7,6 +7,7 @@ import { create, clone, toBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
 import { attachHelp } from "./help.js";
+import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 
 const P = Protobuf;
@@ -154,7 +155,7 @@ export function renderPackets(ctx) {
   const filter = ctx.q("#pktFilter").value.toUpperCase();
   const list = s.packets.filter((p) => !filter || String(p.port).includes(filter)).slice(-200).reverse();
   ctx.q("#packets").innerHTML = `<tr><th>Hora</th><th>De</th><th>A</th><th>Tipo</th><th>Canal</th><th>SNR</th><th>RSSI</th><th>Saltos</th></tr>` +
-    list.map((p) => `<tr><td>${new Date(p.t).toLocaleTimeString()}</td><td>${ctx.esc(ctx.nodeName(p.from))}</td><td>${ctx.esc(ctx.nodeName(p.to))}</td><td>${ctx.esc(String(p.port))}${p.mqtt ? " (MQTT)" : ""}</td><td>${p.ch}</td><td>${p.snr ? p.snr.toFixed(1) : ""}</td><td>${p.rssi || ""}</td><td>${p.hops ?? ""}</td></tr>`).join("");
+    list.map((p) => `<tr><td>${new Date(p.t).toLocaleTimeString()}</td><td>${ctx.esc(ctx.nodeName(p.from))}</td><td>${ctx.esc(ctx.nodeName(p.to))}</td><td>${ctx.esc(String(p.port))}${p.mqtt ? " (MQTT)" : ""}</td><td>${p.ch}</td><td>${snrHtml(p.snr, false)}</td><td>${rssiHtml(p.rssi, false)}</td><td>${p.hops ?? ""}</td></tr>`).join("");
 }
 
 // ---------------- Configuración ----------------

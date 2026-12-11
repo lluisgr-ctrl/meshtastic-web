@@ -8,6 +8,7 @@ import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { openQrImport } from "./qrchannels.js";
+import { snrHtml, rssiHtml } from "./sigq.js";
 
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -713,7 +714,7 @@ class Panel {
     if (bat) parts.push(`<span title="${bat > 100 ? "Mi radio está enchufada (por USB o cargador), así que no gasta batería." : `Batería de mi radio: ${bat}%.`}${m.voltage ? `\nVoltaje: ${m.voltage.toFixed(2)} V (una batería de litio llena da unos 4,2 V; por debajo de 3,4 V está casi vacía).` : ""}">${bat > 100 ? "🔌 USB" : "🔋 " + bat + "%"}${m.voltage ? ` <small>${m.voltage.toFixed(2)} V</small>` : ""}</span>`);
     if (s.lastRx) {
       const sig = signal(s.lastRx.snr);
-      parts.push(`<span class="sig ${sig?.cls || ""}" title="Señal del último mensaje que oyó mi radio (de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}).\nLas rayitas resumen la calidad: 4 = muy buena, 1 = muy débil.${s.lastRx.snr ? `\nSNR ${s.lastRx.snr.toFixed(1)} dB: cuánto destaca la señal sobre el ruido. Más alto es mejor; por encima de 0 es buena, por debajo de -10 va justa y hacia -20 ya casi no se entiende.` : ""}${s.lastRx.rssi ? `\nRSSI ${s.lastRx.rssi} dBm: fuerza con la que llega. Más cerca de 0 es más fuerte (-60 muy fuerte, -120 muy débil).` : ""}">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}${s.lastRx.snr ? s.lastRx.snr.toFixed(1) + " dB" : ""}${s.lastRx.rssi ? ` <small>${s.lastRx.rssi} dBm</small>` : ""}</span>`);
+      parts.push(`<span class="sig ${sig?.cls || ""}" title="Señal del último mensaje que oyó mi radio (de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}).\nLas rayitas resumen la calidad: 4 = muy buena, 1 = muy débil.\nAl lado: SNR y RSSI (pasa el cursor por cada uno).">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}</span>`, snrHtml(s.lastRx.snr), rssiHtml(s.lastRx.rssi));
     }
     const ch = m.channelUtilization ?? l.channelUtilization, air = m.airUtilTx ?? l.airUtilTx;
     if (ch !== undefined) parts.push(`<span title="Uso del canal: ${ch.toFixed(1)}% del tiempo el aire está ocupado por alguna radio (la mía o las demás).\nPor debajo de 25% va bien; por encima de 40-50% hay atasco y los mensajes se pierden o tardan.">📡<span class="lbl"> Canal</span> ${ch.toFixed(1)}%</span>`);
@@ -815,15 +816,15 @@ class Panel {
       head.className = "meta";
       const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
-        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", m.snr ? m.snr.toFixed(1) + " dB" : "", m.rssi ? m.rssi + " dBm" : ""].filter(Boolean).join(" · ") : "";
+        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
       const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}`;
-      } else head.textContent = app.mode === "easy" ? "Yo · " + fmtTime(m.time) + easyMark
-        : (m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark + rxTxt;
+      } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
+        : esc((m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark) + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
@@ -915,7 +916,7 @@ class Panel {
       const sig = signal(n.snr);
       const hop = n.viaMqtt ? `<span class="hop mqtt" title="Llega por internet (MQTT)">MQTT</span>`
         : n.hops !== undefined ? `<span class="hop h${Math.min(n.hops, 3)}" title="Saltos">${n.hops === 0 ? "Directo" : n.hops + (n.hops === 1 ? " salto" : " saltos")}</span>` : `<span class="hop">? saltos</span>`;
-      const sigHtml = sig ? `<span class="sig ${sig.cls}" title="Señal ${sig.label.toLowerCase()}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>${n.snr.toFixed(1)} dB</span>${n.rssi ? `<span class="rssi">${n.rssi} dBm</span>` : ""}` : `<span class="sig">señal —</span>`;
+      const sigHtml = sig ? `<span class="sig ${sig.cls}" title="Señal ${sig.label.toLowerCase()}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span></span>${snrHtml(n.snr)}${rssiHtml(n.rssi)}` : `<span class="sig">señal —</span>`;
       card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
         <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small><span class="reach ${rc.cls}" title="${esc(rc.title)}">${rc.label}</span> · ${n.lastHeard ? ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
         <div class="linkq">${hop}${sigHtml}</div>

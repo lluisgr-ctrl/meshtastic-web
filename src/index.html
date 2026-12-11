@@ -78,7 +78,8 @@
     .phead button.small { padding:3px 8px; flex:none; }
     .phead .status { flex:none; }
     .phead .selfstats { order:10; flex-basis:100%; margin-left:0; gap:9px; flex-wrap:nowrap; overflow:hidden; font-size:11px; }
-    .phead .selfstats .sig { font-size:11px; }
+    .phead .selfstats .sig { display:none; }
+    .phead .selfstats { flex-wrap:wrap; row-gap:2px; }
   }
   .status { font-size:12px; padding:2px 9px; border-radius:20px; background:#333; white-space:nowrap; }
   .status.ok { background:var(--acc2); } .status.busy { background:#7a5b0c; } .status.off { background:#3b4654; }
@@ -155,6 +156,8 @@
   .sig { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--mut); }
   .sig.s4 { color:#8ff0b5; } .sig.s3 { color:#b9f08f; } .sig.s2 { color:#ffd77a; } .sig.s1 { color:#ffb0a8; }
   .rssi { color:var(--mut); font-size:12px; }
+  .q { font-weight:700; white-space:nowrap; cursor:help; }
+  .q.g { color:#4ade80; } .q.y { color:#facc15; } .q.r { color:#f87171; }
   .bars { display:inline-flex; align-items:flex-end; gap:1px; height:11px; }
   .bars i { width:3px; background:#4a5666; border-radius:1px; }
   .bars i:nth-child(1) { height:4px; } .bars i:nth-child(2) { height:6px; } .bars i:nth-child(3) { height:9px; } .bars i:nth-child(4) { height:11px; }
@@ -176,7 +179,7 @@
   .nact .msgbtn { white-space:nowrap; padding:5px 8px; font-weight:600; background:#24513a; border-color:#2f8f5a; }
   .nact .tiny { flex:none; padding:3px 4px; font-size:11px; color:var(--mut); }
   .nact .tiny:hover { color:var(--text); }
-  @media (max-width:600px){ .nact{width:112px} .nact .tiny{padding:3px 2px;font-size:10px} .nact .msgbtn{font-size:13px;padding:4px 6px} .nact .nsub{flex-wrap:wrap} .nact .nsub .tiny{flex:1 1 auto} .nodes .node{gap:6px;padding:7px 8px} .avatar{min-width:36px;font-size:10px} .nmain .linkq{gap:5px;font-size:12px} }
+  @media (max-width:600px){ .nact{width:112px} .nact .tiny{padding:3px 2px;font-size:10px} .nact .msgbtn{font-size:13px;padding:4px 6px} .nact .nsub{flex-wrap:wrap} .nact .nsub .tiny{flex:1 1 auto} .nodes .node{gap:6px;padding:7px 8px} .avatar{min-width:36px;font-size:10px} .nmain .linkq{gap:2px 6px;font-size:12px;flex-wrap:wrap} }
 
   /* Radio */
   table { border-collapse:collapse; width:100%; }
