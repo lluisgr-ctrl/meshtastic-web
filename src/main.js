@@ -238,6 +238,8 @@ class Panel {
     ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
       s.myNum = m.myNodeNum; loadMessages(this);
+      // Última señal recibida de la sesión anterior: se muestra (atenuada) hasta que llegue un paquete nuevo.
+      try { const lr = JSON.parse(localStorage.getItem("mesh.lastRx." + s.myNum)); if (lr && !s.lastRx) s.lastRx = { ...lr, old: true }; } catch {}
       try {
         for (const [num, r] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) {
           const node = this.getNode(Number(num));
@@ -282,7 +284,10 @@ class Panel {
       s.rxInfo ||= new Map();
       s.rxInfo.set(p.id, { snr: p.rxSnr, rssi: p.rxRssi, hops: p.hopStart ? p.hopStart - p.hopLimit : undefined, mqtt: p.viaMqtt });
       if (s.rxInfo.size > 300) s.rxInfo.delete(s.rxInfo.keys().next().value);
-      if (p.rxSnr || p.rxRssi) s.lastRx = { snr: p.rxSnr, rssi: p.rxRssi, from: p.from, t: Date.now(), mqtt: p.viaMqtt };
+      if (p.rxSnr || p.rxRssi) {
+        s.lastRx = { snr: p.rxSnr, rssi: p.rxRssi, from: p.from, t: Date.now(), mqtt: p.viaMqtt };
+        if (s.myNum && Date.now() - (s.lastRxSaved || 0) > 5000) { s.lastRxSaved = Date.now(); try { localStorage.setItem("mesh.lastRx." + s.myNum, JSON.stringify(s.lastRx)); } catch {} }
+      }
       const node = this.getNode(p.from);
       node.lastHeard = Date.now(); node.live = true;
       if (s.badClock && p.rxTime > 1e5 && p.rxTime * 1000 < Date.UTC(2023, 0, 1)) s.clockOffset = Date.now() - p.rxTime * 1000;
@@ -715,7 +720,8 @@ class Panel {
     if (s.lastRx) {
       const sig = signal(s.lastRx.snr);
       parts.push(`<span class="sig ${sig?.cls || ""}" title="Señal del último mensaje que oyó mi radio (de ${esc(this.nodeName(s.lastRx.from))}, ${ago(s.lastRx.t)}).\nLas rayitas resumen la calidad: 4 = muy buena, 1 = muy débil.\nAl lado: SNR y RSSI (pasa el cursor por cada uno).">${sig ? `<span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span>` : "📶"}</span>`, snrHtml(s.lastRx.snr), rssiHtml(s.lastRx.rssi));
-    }
+      if (s.lastRx.old) { const tip = `Dato de antes de reconectar (${ago(s.lastRx.t)}). Se actualizará en cuanto mi radio oiga un mensaje.`; parts.push(`<span class="oldsig" title="${esc(tip)}">${parts.splice(-3).join("")}</span>`); }
+    } else parts.push(`<span class="q" title="Aún no se ha oído ningún mensaje desde que se conectó la radio. SNR y RSSI salen en cuanto llegue uno.">SNR — RSSI —</span>`);
     const ch = m.channelUtilization ?? l.channelUtilization, air = m.airUtilTx ?? l.airUtilTx;
     if (ch !== undefined) parts.push(`<span title="Uso del canal: ${ch.toFixed(1)}% del tiempo el aire está ocupado por alguna radio (la mía o las demás).\nPor debajo de 25% va bien; por encima de 40-50% hay atasco y los mensajes se pierden o tardan.">📡<span class="lbl"> Canal</span> ${ch.toFixed(1)}%</span>`);
     if (air !== undefined) parts.push(`<span title="TX: ${air.toFixed(1)}% del tiempo que mi radio ha estado transmitiendo en la última hora.\nEn Europa (868 MHz) el límite legal es 10%; si se acerca, la radio deja de enviar un rato.">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
