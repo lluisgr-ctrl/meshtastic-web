@@ -644,7 +644,7 @@ class Panel {
       const km = a.lat && o.lat ? distKm(a.lat, a.lon, o.lat, o.lon) : null;
       const dist = km !== null ? (km < 1 ? Math.round(km * 1000) + "m" : km.toFixed(km < 10 ? 1 : 0) + "km") : !a.lat ? "dist ? (sin mi posición)" : "dist ? (sin su posición)";
       const rx = [(useRef && ref.mqtt) ? "vía MQTT" : hops !== undefined ? hopsTxt(hops) : "saltos ?", snr ? "SNR " + snr.toFixed(1) + "dB" : "", rssi ? "RSSI " + rssi + "dBm" : "", dist].filter(Boolean).join(" ");
-      parts.push((m || ctype === "dm" ? "Te recibo: " : (heard ? "Último oído " : "A ") + (o.shortName || this.hexId(otherNum)) + ": ") + rx);
+      parts.push((m || ctype === "dm" ? "Te recibo @" + (o.shortName || this.hexId(otherNum)) + ": " : (heard ? "Último oído " : "A ") + (o.shortName || this.hexId(otherNum)) + ": ") + rx);
     }
     const bat = met.batteryLevel || me.battery;
     if (bat) parts.push(bat > 100 ? "USB" : "Bat " + bat + "%" + (met.voltage ? " " + met.voltage.toFixed(2) + "V" : ""));
