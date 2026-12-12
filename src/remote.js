@@ -192,6 +192,8 @@ function render(ctx, keepForm = false) {
         <button data-q="mute">🔕<span>Silenciar sonido</span></button>
         <button data-q="name">🏷️<span>Cambiar nombre</span></button>
         <button data-cmd="reboot">🔄<span>Reiniciar</span></button>
+        <button data-cmd="forgetme" title="La radio que obedece borra de su lista a la radio que manda (útil si guarda una clave antigua y los privados fallan)">🧽<span>Olvidar a ${ctx.esc(ctx.nodeName(ctx.state.myNum))}</span></button>
+        <button data-cmd="forget" title="La radio que obedece borra un nodo concreto de su lista">🗑️<span>Olvidar un nodo…</span></button>
         <button data-cmd="nodedb">🧹<span>Borrar lista de nodos</span></button>
         <button data-cmd="shutdown" class="qdanger">⏻<span>Apagar</span></button>
       </div>
@@ -419,9 +421,19 @@ function command(ctx, num, cmd) {
     reboot: ["Reiniciar", () => send(ctx, num, "rebootSeconds", 5, { session: true }), `¿Reiniciar ${name}?`],
     shutdown: ["Apagar", () => send(ctx, num, "shutdownSeconds", 5, { session: true }), `¿Apagar ${name}? Alguien tendrá que encenderlo a mano.`],
     rmfixed: ["Quitar posición fija", () => send(ctx, num, "removeFixedPosition", true, { session: true }), `¿Quitar la posición fija de ${name}?`],
+    forgetme: ["Olvidar a " + ctx.nodeName(ctx.state.myNum), () => send(ctx, num, "removeByNodenum", ctx.state.myNum, { session: true }), `¿Que ${name} olvide a ${ctx.nodeName(ctx.state.myNum)}?\n\nLa borrará de su lista de nodos (con su clave guardada). Después, haced un Ping para que se vuelvan a presentar con la clave nueva.`],
     nodedb: ["Borrar lista de nodos", () => send(ctx, num, "nodedbReset", 1, { session: true }), `¿Borrar la lista de nodos de ${name}?`],
     factory: ["Restablecer configuración", () => send(ctx, num, "factoryResetConfig", 1, { session: true }), `¿Restablecer TODA la configuración de ${name}? Perderá canales y claves, y podrías perder el acceso remoto.`, true],
   }[cmd];
+  if (cmd === "forget") {
+    const q = prompt(`¿Qué nodo debe olvidar ${name}? Escribe su nombre corto o su ID (!xxxxxxxx):`);
+    if (!q) return;
+    const t = q.trim().toLowerCase().replace(/^!/, "");
+    const hit = [...ctx.state.nodes.values()].find((n) => (n.shortName || "").toLowerCase() === t || ctx.hexId(n.num).toLowerCase().replace(/^!/, "") === t || (n.longName || "").toLowerCase() === t);
+    if (!hit) return ctx.toast("No encuentro ese nodo en mi lista");
+    if (!confirm(`¿Que ${name} olvide a ${ctx.nodeName(hit.num)} (${ctx.hexId(hit.num)})?`)) return;
+    return act(ctx, num, "Olvidar a " + ctx.nodeName(hit.num), () => send(ctx, num, "removeByNodenum", hit.num, { session: true }));
+  }
   if (C[2] && !confirm(C[2])) return;
   if (C[3] && !confirm("¿Seguro? No se puede deshacer.")) return;
   act(ctx, num, C[0], C[1]);
