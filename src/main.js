@@ -1245,7 +1245,7 @@ function whyHelp(why, conv) {
     "sin ruta": "Tu radio no sabe cómo llegar a ese equipo. Espera a oírlo (o haz un Traceroute) y vuelve a probar.",
     "no tiene mi clave": "El otro equipo aún no conoce la clave de tu radio, así que no puede leer el privado. Espera a que reciba tu ficha (o pulsa Ping en su ficha) y reintenta.",
     "fallo de cifrado": "No se pudo cifrar el privado: tu radio no tiene la clave del otro. Espera a recibir su ficha (o haz Ping) y reintenta.",
-    "canal no compartido": "No tenéis ese canal en común (mismo nombre y clave).",
+    "canal no compartido": dm ? "El otro equipo recibió tu privado pero NO pudo descifrarlo. Casi siempre es que una de las dos radios guarda una clave antigua de la otra (tras resetear, reinstalar o cambiar de radio). Solución: en las DOS radios, olvida al otro (Nodos › 🗑️ Olvidar), espera a que se vuelvan a oír o haz Ping, y reintenta. Mientras, podéis hablar por un canal común." : "Nadie con este canal lo pudo descifrar: el otro no tiene este canal con el mismo nombre y clave.",
     "límite de emisión": "Tu radio ha llegado al límite legal de tiempo de emisión (10 % en Europa). Espera unos minutos.",
     "muy largo": "El mensaje es demasiado largo. Acórtalo.",
   };
