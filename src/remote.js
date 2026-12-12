@@ -144,6 +144,26 @@ function act(ctx, num, label, fn) {
   return r.busy;
 }
 
+// Pide la telemetría del dispositivo (batería, voltaje, canal) y espera la respuesta del nodo.
+function askBattery(ctx, num) {
+  const d = ctx.state.device;
+  const req = create(P.Telemetry.TelemetrySchema, { variant: { case: "deviceMetrics", value: create(P.Telemetry.DeviceMetricsSchema, {}) } });
+  return new Promise((ok, ko) => {
+    let off;
+    const done = (fn) => { clearTimeout(t); try { off?.(); } catch {} fn(); };
+    const t = setTimeout(() => done(() => ko(new Error("no contestó en 40 s (fuera de alcance o firmware antiguo)"))), 40000);
+    off = d.events.onTelemetryPacket.subscribe((p) => {
+      if (p.from !== num || p.data.variant.case !== "deviceMetrics") return;
+      const m = p.data.variant.value, bat = m.batteryLevel;
+      const txt = `🔋 ${bat > 100 ? "enchufada (USB)" : bat != null ? bat + " %" : "?"}${m.voltage ? " · " + m.voltage.toFixed(2) + " V" : ""}${m.channelUtilization != null ? " · canal " + m.channelUtilization.toFixed(1) + " %" : ""}${m.airUtilTx != null ? " · TX " + m.airUtilTx.toFixed(1) + " %" : ""}${m.uptimeSeconds ? " · encendida hace " + Math.round(m.uptimeSeconds / 3600) + " h" : ""}`;
+      const node = ctx.state.nodes.get(num); if (node && bat) node.battery = bat;
+      rlog(ctx, num, txt);
+      done(ok);
+    });
+    d.sendPacket(toBinary(P.Telemetry.TelemetrySchema, req), P.Portnums.PortNum.TELEMETRY_APP, num, 0, true, true).catch(() => {});
+  });
+}
+
 // ---------- Interfaz ----------
 export function openRemote(ctx, num) {
   if (ctx.state.status !== 7) return ctx.toast("Conecta una radio primero");
@@ -189,6 +209,7 @@ function render(ctx, keepForm = false) {
       <div class="qgrid">
         <button data-q="status">🔎<span>Estado</span></button>
         <button data-q="pos">📍<span>Pedir posición</span></button>
+        <button data-q="bat" title="Pide a la radio que obedece su batería, voltaje y uso del canal">🔋<span>Batería</span></button>
         <button data-q="mute">🔕<span>Silenciar sonido</span></button>
         <button data-q="name">🏷️<span>Cambiar nombre</span></button>
         <button data-cmd="reboot">🔄<span>Reiniciar</span></button>
@@ -394,6 +415,7 @@ async function quick(ctx, num, what) {
     });
     return refresh(ctx, num);
   }
+  if (what === "bat") return act(ctx, num, "Pedir batería", () => askBattery(ctx, num));
   if (what === "mute") return muteAll(ctx, num);
   if (what === "pos") return act(ctx, num, "Pedir posición", () => ctx.state.device.requestPosition(num));
   if (what === "name") {
