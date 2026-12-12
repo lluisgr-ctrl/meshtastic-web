@@ -82,6 +82,12 @@ class Panel {
     this.q(".btnClose").onclick = () => closePanel(this);
     this.qa(".tabs button").forEach((b) => (b.onclick = () => { this.state.focusNum = null; this.setTab(b.dataset.tab); }));
     this.q(".messages").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.showNode(Number(t.dataset.num)); });
+    if (matchMedia("(hover: hover)").matches) {
+      const box = this.q(".messages");
+      box.addEventListener("mouseover", (e) => { const t = e.target.closest(".nlink"); if (t) nodePreview(this, t); });
+      box.addEventListener("mouseout", (e) => { if (e.target.closest(".nlink") && !e.relatedTarget?.closest?.(".nlink")) nodePreview(null); });
+      box.addEventListener("scroll", () => nodePreview(null), { passive: true });
+    }
     this.q(".sendBtn").onclick = () => this.send();
     this.q(".statsAll").onclick = () => this.sendStats(null);
     this.setupEmoji();
@@ -536,7 +542,7 @@ class Panel {
     const nm = this.relayName(m.relay);
     const cand = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === m.relay), near = cand.filter((n) => n.hops === 0);
     const pick = nm.startsWith("?") ? 0 : (near.length === 1 ? near[0] : cand[0])?.num;
-    return `<span class="relay${pick ? " nlink" : ""}"${pick ? ` data-num="${pick}"` : ""} title="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
+    return `<span class="relay${pick ? " nlink" : ""}"${pick ? ` data-num="${pick}" data-relay="1"` : ""} ${pick ? "data-tip" : "title"}="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
   }
 
   // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
@@ -877,9 +883,9 @@ class Panel {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">${m.hopsApprox ? "~" : ""}${m.hops} 🐇</span>` : "";
         const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : this.relayHtml(m) ? " " + this.relayHtml(m) : "";
-        head.innerHTML = `<b class="nlink" data-num="${m.from}" title="Ver ficha de ${esc(ln)}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
+        head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
-        : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}" title="Ver ficha de ${esc(this.longName(m.from))}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + fmtTime(m.time) + mark) + rxTxt;
+        : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + fmtTime(m.time) + mark) + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
@@ -1257,6 +1263,29 @@ const ROLES = {
   ROUTER_LATE: ["Router tardío", "Repite solo si nadie más lo ha hecho", "rrouter"],
   REPEATER: ["Repetidor", "Solo repite, no aparece en la lista", "rrouter"],
 };
+// Ficha resumida de un nodo al pasar el ratón por su nombre en el chat (solo PC).
+let npv = null;
+function nodePreview(panel, el) {
+  if (!panel) { if (npv) npv.hidden = true; return; }
+  const s = panel.state, n = s.nodes.get(Number(el.dataset.num));
+  if (!n) return;
+  if (!npv) { npv = document.createElement("div"); npv.className = "npreview"; document.body.append(npv); }
+  const me = s.nodes.get(s.myNum) || {}, rc = reach(n);
+  const hw = n.hwModel ? HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] : "";
+  const role = n.role != null ? Protobuf.Config.Config_DeviceConfig_Role[n.role] : "";
+  const km = me.lat && n.lat ? distKm(me.lat, me.lon, n.lat, n.lon) : null;
+  const rows = [
+    hw ? "📟 " + esc(prettyHw(hw)) + (role ? " · " + esc(ROLES[role]?.[0] || role) : "") : role ? esc(ROLES[role]?.[0] || role) : "",
+    `<span class="reach ${rc.cls}">${rc.label}</span>${n.lastHeard ? " · " + ago(n.lastHeard) : ""}`,
+    [n.viaMqtt ? "🌐 MQTT" : n.hops !== undefined ? (n.hops === 0 ? "directo" : n.hops + " 🐇") : "", snrHtml(n.snr), rssiHtml(n.rssi)].filter(Boolean).join(" · "),
+    [n.battery ? "🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : "", km !== null ? "📏 " + (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km") : ""].filter(Boolean).join(" · "),
+  ].filter(Boolean);
+  npv.innerHTML = `${el.dataset.relay ? `<div class="mut">Último repetidor</div>` : ""}<b>${esc(n.shortName || "?")}</b> <span class="mut">${esc(n.longName || "")} · ${hexId(n.num)}</span>${rows.map((r) => `<div>${r}</div>`).join("")}<div class="mut">Pulsa para abrir su ficha</div>`;
+  npv.hidden = false;
+  const r = el.getBoundingClientRect(), w = npv.offsetWidth, h = npv.offsetHeight;
+  npv.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left)) + "px";
+  npv.style.top = (r.bottom + h + 8 > innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+}
 function prettyHw(h) {
   const special = { M5STACK_CARDPUTER_ADV: "M5Stack Cardputer ADV", TBEAM: "T-Beam", TBEAM_V0P7: "T-Beam 0.7", T_DECK: "T-Deck", T_ECHO: "T-Echo", T_WATCH_S3: "T-Watch S3", TLORA_V2: "T-LoRa V2", TLORA_V1: "T-LoRa V1", TLORA_T3_S3: "T3-S3", LILYGO_TBEAM_S3_CORE: "T-Beam S3", WIO_WM1110: "Wio Tracker WM1110", TRACKER_T1000_E: "SenseCAP T1000-E", PRIVATE_HW: "DIY / privado", UNSET: "sin definir" };
   if (special[h]) return special[h];
