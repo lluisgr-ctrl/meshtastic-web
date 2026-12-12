@@ -848,7 +848,9 @@ class Panel {
       const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
-        head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}`;
+        const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">${m.hopsApprox ? "~" : ""}${m.hops} 🐇</span>` : "";
+        const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : "";
+        head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
         : esc((m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark) + rxTxt;
       const body = document.createElement("div");
