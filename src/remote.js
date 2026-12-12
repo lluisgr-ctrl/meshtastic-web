@@ -6,6 +6,7 @@ import { HW_MODELS } from "./hwmodels.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, b64 } from "./protoform.js";
+import { renderButtonWizard } from "./buttonwiz.js";
 
 const P = Protobuf;
 const ADMIN = P.Portnums.PortNum.ADMIN_APP;
@@ -144,6 +145,49 @@ function act(ctx, num, label, fn) {
   return r.busy;
 }
 
+// Asistente del botón de aviso para la radio que obedece (en una ventana aparte).
+async function openRemoteButton(ctx, num) {
+  const r = rstate(ctx, num);
+  const ok = await act(ctx, num, "Leer botón de aviso", async () => {
+    r.module.detectionSensor = await readSection(ctx, num, "mod", "detectionSensor");
+    try { r.config.position = await readSection(ctx, num, "cfg", "position"); } catch {}
+    try { await request(ctx, num, "getChannelRequest", 1, (m) => m.payloadVariant.case === "getChannelResponse" && m.payloadVariant.value.index === 0); } catch {}
+  });
+  if (!ok) return;
+  document.querySelector(".bwOverlay")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "bwOverlay";
+  ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button><div class="bwIn"></div></div>`;
+  document.body.append(ov);
+  ov.querySelector(".bwClose").onclick = () => ov.remove();
+  const ch0 = r.channels.get(0)?.settings, psk = ch0?.psk;
+  const node = ctx.state.nodes.get(num) || {};
+  renderButtonWizard(ov.querySelector(".bwIn"), {
+    who: ctx.nodeName(num), cur: r.module.detectionSensor || null, hw: r.metadata?.hwModel ?? node.hwModel,
+    primary: ch0?.name, primaryDefault: !!psk && psk.length === 1 && psk[0] === 1 && !ch0?.name,
+    save: async (cfg, gpsOff) => {
+      let err = null;
+      await act(ctx, num, "Guardar botón de aviso", async () => {
+        try {
+          await send(ctx, num, "setModuleConfig", create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: "detectionSensor", value: cfg } }), { session: true });
+          if (gpsOff && r.config.position && r.config.position.gpsMode !== P.Config.Config_PositionConfig_GpsMode.NOT_PRESENT) {
+            const pos = clone(P.Config.Config_PositionConfigSchema, r.config.position);
+            pos.gpsMode = P.Config.Config_PositionConfig_GpsMode.NOT_PRESENT;
+            await send(ctx, num, "setConfig", create(P.Config.ConfigSchema, { payloadVariant: { case: "position", value: pos } }), { session: true });
+          }
+        } catch (e) { err = e; throw e; }
+      });
+      if (err) throw err;
+    },
+    reread: async () => {
+      let v = null;
+      const ok2 = await act(ctx, num, "Comprobar botón de aviso", async () => { v = await readSection(ctx, num, "mod", "detectionSensor"); r.module.detectionSensor = v; });
+      if (!ok2) throw new Error("no contestó");
+      return v;
+    },
+  });
+}
+
 // Pide la telemetría del dispositivo (batería, voltaje, canal) y espera la respuesta del nodo.
 function askBattery(ctx, num) {
   const d = ctx.state.device;
@@ -209,6 +253,7 @@ function render(ctx, keepForm = false) {
       <div class="qgrid">
         <button data-q="status">🔎<span>Estado</span></button>
         <button data-q="pos">📍<span>Pedir posición</span></button>
+        <button data-q="button" title="Configura un pulsador en la radio que obedece para enviar un aviso">🔘<span>Botón de aviso</span></button>
         <button data-q="bat" title="Pide a la radio que obedece su batería, voltaje y uso del canal">🔋<span>Batería</span></button>
         <button data-q="mute">🔕<span>Silenciar sonido</span></button>
         <button data-q="name">🏷️<span>Cambiar nombre</span></button>
@@ -415,6 +460,7 @@ async function quick(ctx, num, what) {
     });
     return refresh(ctx, num);
   }
+  if (what === "button") return openRemoteButton(ctx, num);
   if (what === "bat") return act(ctx, num, "Pedir batería", () => askBattery(ctx, num));
   if (what === "mute") return muteAll(ctx, num);
   if (what === "pos") return act(ctx, num, "Pedir posición", () => ctx.state.device.requestPosition(num));

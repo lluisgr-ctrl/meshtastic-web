@@ -7,6 +7,7 @@ import { create, clone, toBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
 import { attachHelp } from "./help.js";
+import { renderButtonWizard } from "./buttonwiz.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 
@@ -25,7 +26,7 @@ export function subscribeAdvanced(ctx, d) {
     s.config[c.payloadVariant.case] = c.payloadVariant.value;
     if (c.payloadVariant.case === "security") rememberMyRadio(ctx);
   });
-  d.events.onModuleConfigPacket.subscribe((c) => { if (!s.suppressAdmin && c.payloadVariant.case) s.moduleConfig[c.payloadVariant.case] = c.payloadVariant.value; });
+  d.events.onModuleConfigPacket.subscribe((c) => { if (!s.suppressAdmin && c.payloadVariant.case) { s.moduleConfig[c.payloadVariant.case] = c.payloadVariant.value; s.modT = (s.modT || 0) + 1; } });
   d.events.onChannelPacket.subscribe((c) => { if (!s.suppressAdmin) s.channelsRaw.set(c.index, c); });
   d.events.onNodeInfoPacket.subscribe((n) => {
     if (n.num === s.myNum && n.user) s.myUser = n.user;
@@ -161,7 +162,7 @@ export function renderPackets(ctx) {
 // ---------------- Configuración ----------------
 export function renderConfigNav(ctx) {
   const nav = ctx.q("#cfgNav");
-  const groups = [["Mi nodo", { user: "Usuario", channels: "Canales", fixedpos: "Posición fija" }], ["Radio", CONFIG_SECTIONS], ["Módulos", MODULE_SECTIONS]];
+  const groups = [["Mi nodo", { user: "Usuario", channels: "Canales", fixedpos: "Posición fija", button: "🔘 Botón de aviso" }], ["Radio", CONFIG_SECTIONS], ["Módulos", MODULE_SECTIONS]];
   nav.innerHTML = groups.map(([g, items]) => `<div class="navg">${g}</div>` + Object.entries(items).map(([k, v]) => `<button data-sec="${k}" class="${k === ctx.cfgSection ? "on" : ""}">${v}</button>`).join("")).join("");
   nav.querySelectorAll("button").forEach((b) => (b.onclick = () => { ctx.cfgSection = b.dataset.sec; renderConfig(ctx); }));
 }
@@ -176,6 +177,7 @@ export function renderConfig(ctx) {
   if (ctx.cfgSection === "user") return renderUser(ctx, body);
   if (ctx.cfgSection === "channels") return renderChannels(ctx, body);
   if (ctx.cfgSection === "fixedpos") return renderFixedPos(ctx, body);
+  if (ctx.cfgSection === "button") return renderButton(ctx, body);
 
   const isModule = ctx.cfgSection in MODULE_SECTIONS;
   const parent = isModule ? P.ModuleConfig.ModuleConfigSchema : P.Config.ConfigSchema;
@@ -302,6 +304,41 @@ function channelUrl(ctx) {
   const set = create(P.AppOnly.ChannelSetSchema, { settings, loraConfig: s.config.lora });
   const bytes = toBinary(P.AppOnly.ChannelSetSchema, set);
   return "https://meshtastic.org/e/#" + b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// Asistente del botón de aviso en la radio conectada.
+export function primaryInfo(raw) {
+  const st = raw?.settings, psk = st?.psk;
+  return { name: st?.name || "", isDefault: !!psk && psk.length === 1 && psk[0] === 1 && !st?.name };
+}
+function renderButton(ctx, body) {
+  const s = ctx.state, me = s.nodes.get(s.myNum) || {};
+  const pi = primaryInfo(s.channelsRaw.get(0));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  renderButtonWizard(body, {
+    cur: s.moduleConfig.detectionSensor || null, hw: me.hwModel, primary: pi.name || s.channels.get(0)?.name, primaryDefault: pi.isDefault,
+    save: async (cfg, gpsOff) => {
+      const st = ctx.state, writes = [() => st.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: "detectionSensor", value: cfg } }))];
+      if (gpsOff && st.config.position && st.config.position.gpsMode !== P.Config.Config_PositionConfig_GpsMode.NOT_PRESENT) {
+        const pos = clone(P.Config.Config_PositionConfigSchema, st.config.position);
+        pos.gpsMode = P.Config.Config_PositionConfig_GpsMode.NOT_PRESENT;
+        writes.push(() => st.device.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: "position", value: pos } })));
+      }
+      await adminBatch(ctx, writes, true);
+      st.moduleConfig.detectionSensor = cfg;
+    },
+    reread: async () => {
+      const t0 = Date.now();
+      while (!(ctx.state.device && ctx.state.status === 7) && Date.now() - t0 < 60000) await sleep(500);
+      const st = ctx.state;
+      if (!st.device) throw new Error("La radio no se ha vuelto a conectar todavía");
+      const before = st.modT || 0;
+      st.device.getModuleConfig(P.Admin.AdminMessage_ModuleConfigType.DETECTIONSENSOR_CONFIG).catch(() => {});
+      for (let i = 0; i < 40 && (st.modT || 0) === before; i++) await sleep(250);
+      if ((st.modT || 0) === before) throw new Error("La radio no contestó");
+      return st.moduleConfig.detectionSensor || null;
+    },
+  });
 }
 
 function renderFixedPos(ctx, body) {
