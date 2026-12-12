@@ -507,7 +507,7 @@ class Panel {
     }
     if (!dm && name === "MAX_RETRANSMIT") return this.setMsgStatus(m.id, "sent", "nadie lo repitió", true);
     if (m.status === "ack") return;
-    const why = { MAX_RETRANSMIT: "no confirmó", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", DUTY_CYCLE_LIMIT: "límite de emisión", TOO_LARGE: "muy largo" }[name] || name;
+    const why = errWhy(name);
     this.setMsgStatus(m.id, "error", why);
     this.addLog(`Mensaje sin confirmar (${why})`);
   }
@@ -559,7 +559,7 @@ class Panel {
       const id = await pid;
       this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
-      if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
+      if (e?.id) this.setMsgStatus(e.id, "error", errWhy(Protobuf.Mesh.Routing_Error[e?.error]), true);
       this.addLog("Fallo al enviar: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
     }
   }
@@ -603,7 +603,7 @@ class Panel {
     this.addLog(`Posición enviada a ${where}${err}`);
     this.renderSoon();
     try { await p; this.setMsgStatus(id, "ack", undefined, true); }
-    catch (e) { this.setMsgStatus(id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true); }
+    catch (e) { this.setMsgStatus(id, "error", errWhy(Protobuf.Mesh.Routing_Error[e?.error]), true); }
   }
 
   // Texto con mis estadísticas (y cómo recibí su mensaje, si se responde a uno).
@@ -669,7 +669,7 @@ class Panel {
       const id = await s.device.sendText(pong ? this.pongText(m) : this.statsText(m), dest, true, channel, m?.id);
       this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
-      if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
+      if (e?.id) this.setMsgStatus(e.id, "error", errWhy(Protobuf.Mesh.Routing_Error[e?.error]), true);
       this.addLog("Fallo al enviar stats: " + (Protobuf.Mesh.Routing_Error[e?.error] || e?.message || "sin confirmación"));
     }
   }
@@ -845,7 +845,7 @@ class Panel {
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
-      const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
+      const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}`;
@@ -854,6 +854,7 @@ class Panel {
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
+      if (m.mine && m.status === "error") { const h = document.createElement("div"); h.className = "whyhelp"; h.textContent = whyHelp(m.why, this.state.current); div.append(h); }
       if (!m.mine) {
         const rb = document.createElement("button");
         rb.className = "statsbtn";
@@ -1230,6 +1231,27 @@ function roleHtml(r) {
   const [t, d, c] = ROLES[name] || [name, "", ""];
   return `<span class="role ${c}" title="Rol: ${esc(d || name)}">${esc(t)}</span>`;
 }
+function errWhy(name) {
+  if (!name) return undefined;
+  return { MAX_RETRANSMIT: "no confirmó", NO_ROUTE: "sin ruta", TIMEOUT: "sin respuesta", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", DUTY_CYCLE_LIMIT: "límite de emisión", TOO_LARGE: "muy largo", NO_RESPONSE: "sin respuesta", NOT_AUTHORIZED: "no autorizado", GOT_NAK: "rechazado", NO_INTERFACE: "sin interfaz" }[name] || name;
+}
+// Explicación en palabras sencillas de por qué un mensaje no llegó, con qué hacer.
+function whyHelp(why, conv) {
+  const dm = (conv || "").startsWith("dm:");
+  const H = {
+    "no confirmó": dm ? "Tu radio lo envió varias veces pero el otro equipo no contestó «recibido». Suele ser que está fuera de alcance, apagado, o que la respuesta no vuelve. Prueba el botón de Ping/Probar en su ficha (Personas/Nodos) o acércate." : "Nadie confirmó haberlo oído.",
+    "sin respuesta": "No llegó confirmación a tiempo. Puede que sí lo recibiera pero la confirmación se perdió; o está fuera de alcance o apagado.",
+    "tiempo agotado": "No llegó confirmación a tiempo: fuera de alcance, apagado o la respuesta se perdió.",
+    "sin ruta": "Tu radio no sabe cómo llegar a ese equipo. Espera a oírlo (o haz un Traceroute) y vuelve a probar.",
+    "no tiene mi clave": "El otro equipo aún no conoce la clave de tu radio, así que no puede leer el privado. Espera a que reciba tu ficha (o pulsa Ping en su ficha) y reintenta.",
+    "fallo de cifrado": "No se pudo cifrar el privado: tu radio no tiene la clave del otro. Espera a recibir su ficha (o haz Ping) y reintenta.",
+    "canal no compartido": "No tenéis ese canal en común (mismo nombre y clave).",
+    "límite de emisión": "Tu radio ha llegado al límite legal de tiempo de emisión (10 % en Europa). Espera unos minutos.",
+    "muy largo": "El mensaje es demasiado largo. Acórtalo.",
+  };
+  return "ℹ️ " + (H[why] || "No llegó la confirmación. Puede que esté fuera de alcance o apagado.");
+}
+
 // Error aproximado de una precisión de posición en bits (como la app oficial).
 function fmtPrec(b) {
   const m = 23905787 / 2 ** b; // ~ medio lado de la celda en metros
