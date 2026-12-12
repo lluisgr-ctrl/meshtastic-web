@@ -606,6 +606,22 @@ class Panel {
   }
 
   // Texto con mis estadísticas (y cómo recibí su mensaje, si se responde a uno).
+  // Respuesta tipo bot de ping: "🏓 pong @XXXX · 2 saltos · SNR -8.3 · RSSI -105 · 3.2 km".
+  pongText(m) {
+    const s = this.state, o = s.nodes.get(m.from) || {}, a = s.nodes.get(s.myNum) || {};
+    const hops = m.hops ?? o.hops, snr = m.snr || o.snr, rssi = m.rssi || o.rssi;
+    const km = a.lat && o.lat ? distKm(a.lat, a.lon, o.lat, o.lon) : null;
+    const parts = ["🏓 pong @" + (o.shortName || this.hexId(m.from))];
+    parts.push(m.mqtt ? "vía MQTT" : hops === undefined ? "saltos ?" : hops === 0 ? "directo" : hops + (hops === 1 ? " salto" : " saltos"));
+    if (snr) parts.push("SNR " + snr.toFixed(1) + "dB");
+    if (rssi) parts.push("RSSI " + rssi + "dBm");
+    if (km !== null) parts.push(km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0) + " km");
+    parts.push("de " + (a.shortName || this.hexId(s.myNum)));
+    let txt = parts.join(" · ");
+    while (new TextEncoder().encode(txt).length > 200) txt = txt.slice(0, -1);
+    return txt;
+  }
+
   statsText(m) {
     const s = this.state, me = s.nodes.get(s.myNum) || {}, met = s.selfMetrics || {}, l = s.localStats || {};
     const parts = [];
@@ -641,14 +657,14 @@ class Panel {
     return txt;
   }
 
-  async sendStats(m) {
+  async sendStats(m, pong) {
     const s = this.state;
     if (!this.ready()) return this.toast("Conecta una radio primero");
     const [type, val] = s.current.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
     try {
-      const id = await s.device.sendText(this.statsText(m), dest, true, channel, m?.id);
+      const id = await s.device.sendText(pong ? this.pongText(m) : this.statsText(m), dest, true, channel, m?.id);
       this.setMsgStatus(id, "ack", undefined, true);
     } catch (e) {
       if (e?.id) this.setMsgStatus(e.id, "error", Protobuf.Mesh.Routing_Error[e?.error] === "TIMEOUT" ? "sin respuesta" : undefined, true);
@@ -841,8 +857,8 @@ class Panel {
         const isPing = /\b(ping|test|prueba|probando|me (recib|copi|oy)|copia|radio check|qsl)/i.test(m.text || "");
         if (isPing) rb.classList.add("ping");
         rb.textContent = isPing ? "🏓 Responder al ping" : "📊 Responder con mis stats";
-        rb.title = "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
-        rb.onclick = () => this.sendStats(m);
+        rb.title = isPing ? "Responde «🏓 pong @su nombre» con saltos, SNR, RSSI y distancia" : "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
+        rb.onclick = () => this.sendStats(m, isPing);
         div.append(rb);
       }
       box.append(div);
