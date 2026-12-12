@@ -529,20 +529,22 @@ class Panel {
 
   // Último repetidor de un paquete: el firmware 2.6+ solo da el último byte de su ID.
   // Se busca entre los nodos conocidos (mejor los que oigo directos); si hay duda, "?xx".
-  relayName(b) {
-    if (!b) return "";
-    const all = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === b);
-    const near = all.filter((n) => n.hops === 0);
-    const pick = near.length === 1 ? near[0] : all.length === 1 ? all[0] : null;
-    return pick ? pick.shortName || hexId(pick.num) : "?" + b.toString(16).padStart(2, "0");
+  // El firmware solo da el último byte del ID del repetidor. Se descartan los que no repiten
+  // (cliente mudo) y se prefiere el que oigo directo y reciente; si hay duda, "?xx".
+  relayPick(b) {
+    if (!b) return null;
+    const MUTE = Protobuf.Config.Config_DeviceConfig_Role.CLIENT_MUTE;
+    const cand = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === b && n.role !== MUTE);
+    if (cand.length === 1) return cand[0];
+    const near = cand.filter((n) => n.hops === 0 && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3);
+    return near.length === 1 ? near[0] : null;
   }
   relayHtml(m) {
     if (!m.hops || m.mqtt || m.hopsApprox) return "";
     if (!m.relay) return `<span class="relay" title="La radio no dijo quién lo repitió (el repetidor tiene firmware anterior a 2.6, o el mensaje es de antes de esta versión de la app)">vía ?</span>`;
-    const nm = this.relayName(m.relay);
-    const cand = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === m.relay), near = cand.filter((n) => n.hops === 0);
-    const pick = nm.startsWith("?") ? 0 : (near.length === 1 ? near[0] : cand[0])?.num;
-    return `<span class="relay${pick ? " nlink" : ""}"${pick ? ` data-num="${pick}" data-relay="1"` : ""} ${pick ? "data-tip" : "title"}="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
+    const pick = this.relayPick(m.relay), hx = m.relay.toString(16).padStart(2, "0");
+    if (!pick) return `<span class="relay" title="Última radio que lo repitió: su ID termina en ${hx}, pero no sé cuál es (ninguna o varias de mis radios conocidas encajan)">vía ?${hx}</span>`;
+    return `<span class="relay nlink" data-num="${pick.num}" data-relay="${hx}">vía ${esc(pick.shortName || hexId(pick.num))}</span>`;
   }
 
   // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
@@ -1280,7 +1282,7 @@ function nodePreview(panel, el) {
     [n.viaMqtt ? "🌐 MQTT" : n.hops !== undefined ? (n.hops === 0 ? "directo" : n.hops + " 🐇") : "", snrHtml(n.snr), rssiHtml(n.rssi)].filter(Boolean).join(" · "),
     [n.battery ? "🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : "", km !== null ? "📏 " + (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km") : ""].filter(Boolean).join(" · "),
   ].filter(Boolean);
-  npv.innerHTML = `${el.dataset.relay ? `<div class="mut">Último repetidor</div>` : ""}<b>${esc(n.shortName || "?")}</b> <span class="mut">${esc(n.longName || "")} · ${hexId(n.num)}</span>${rows.map((r) => `<div>${r}</div>`).join("")}<div class="mut">Pulsa para abrir su ficha</div>`;
+  npv.innerHTML = `${el.dataset.relay ? `<div class="mut">Último repetidor (probable: la radio solo dice que su ID termina en ${esc(el.dataset.relay)})</div>` : ""}<b>${esc(n.shortName || "?")}</b> <span class="mut">${esc(n.longName || "")} · ${hexId(n.num)}</span>${rows.map((r) => `<div>${r}</div>`).join("")}<div class="mut">Pulsa para abrir su ficha</div>`;
   npv.hidden = false;
   const r = el.getBoundingClientRect(), w = npv.offsetWidth, h = npv.offsetHeight;
   npv.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left)) + "px";
