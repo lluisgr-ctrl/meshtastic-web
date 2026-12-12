@@ -112,7 +112,7 @@ export class DemoTransport {
     const direct = Math.random() < 0.3;
     this._emit({ payloadVariant: { case: "packet", value: {
       from: n.num, to: direct ? this.myNum : BROADCAST, id: rand(), channel: 0,
-      rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr + (Math.random() * 2 - 1), hopStart: 3, hopLimit: 3 - n.hops,
+      rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr + (Math.random() * 2 - 1), hopStart: 3, hopLimit: 3 - n.hops, relayNode: n.hops ? (FAKE_NODES.find((x) => x.hops === 0 && x.num !== n.num)?.num & 0xff) : 0,
       payloadVariant: { case: "decoded", value: { portnum: 1, payload: new TextEncoder().encode(FAKE_LINES[Math.floor(Math.random() * FAKE_LINES.length)]) } },
     } } });
   }

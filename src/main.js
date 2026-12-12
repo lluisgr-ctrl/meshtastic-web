@@ -283,7 +283,7 @@ class Panel {
     ev.onMeshPacket.subscribe((p) => {
       if (!p.from || p.from === s.myNum) return this.renderSoon();
       s.rxInfo ||= new Map();
-      s.rxInfo.set(p.id, { snr: p.rxSnr, rssi: p.rxRssi, hops: p.hopStart ? p.hopStart - p.hopLimit : undefined, mqtt: p.viaMqtt });
+      s.rxInfo.set(p.id, { snr: p.rxSnr, rssi: p.rxRssi, hops: p.hopStart ? p.hopStart - p.hopLimit : undefined, mqtt: p.viaMqtt, relay: p.relayNode || undefined });
       if (s.rxInfo.size > 300) s.rxInfo.delete(s.rxInfo.keys().next().value);
       if (p.rxSnr || p.rxRssi) {
         s.lastRx = { snr: p.rxSnr, rssi: p.rxRssi, from: p.from, t: Date.now(), mqtt: p.viaMqtt };
@@ -436,7 +436,7 @@ class Panel {
     const mine = p.from === s.myNum;
     const msg = { id: p.id, from: p.from, to: p.to, channel: p.channel, text: p.data, time: p.rxTime ? +p.rxTime : Date.now(), mine, status: mine ? "sending" : "rx" };
     const rx = !mine && s.rxInfo?.get(p.id);
-    if (rx) Object.assign(msg, { snr: rx.snr, rssi: rx.rssi, hops: rx.hops, mqtt: rx.mqtt });
+    if (rx) Object.assign(msg, { snr: rx.snr, rssi: rx.rssi, hops: rx.hops, mqtt: rx.mqtt, relay: rx.relay });
     if (!mine && msg.hops === undefined && s.nodes.get(p.from)?.hops !== undefined) { msg.hops = s.nodes.get(p.from).hops; msg.hopsApprox = true; }
     const key = this.convKey(msg);
     const list = (s.convs[key] ||= []);
@@ -510,6 +510,21 @@ class Panel {
     const why = errWhy(name);
     this.setMsgStatus(m.id, "error", why);
     this.addLog(`Mensaje sin confirmar (${why})`);
+  }
+
+  // Último repetidor de un paquete: el firmware 2.6+ solo da el último byte de su ID.
+  // Se busca entre los nodos conocidos (mejor los que oigo directos); si hay duda, "?xx".
+  relayName(b) {
+    if (!b) return "";
+    const all = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === b);
+    const near = all.filter((n) => n.hops === 0);
+    const pick = near.length === 1 ? near[0] : all.length === 1 ? all[0] : null;
+    return pick ? pick.shortName || hexId(pick.num) : "?" + b.toString(16).padStart(2, "0");
+  }
+  relayHtml(m) {
+    if (!m.relay || !m.hops || m.mqtt) return "";
+    const nm = this.relayName(m.relay);
+    return `<span class="relay" title="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
   }
 
   // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
@@ -842,14 +857,14 @@ class Panel {
       head.className = "meta";
       const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
-        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
+        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
       const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">${m.hopsApprox ? "~" : ""}${m.hops} 🐇</span>` : "";
-        const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : "";
+        const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : this.relayHtml(m) ? " " + this.relayHtml(m) : "";
         head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
         : esc((m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark) + rxTxt;
