@@ -274,6 +274,8 @@ const QSET = [
   { label: "🔕 Sonido (zumbador)", kind: "cfg", sec: "device", mute: true, warn: "Controla todos los pitidos del nodo (firmware 2.7 o superior). En firmware más antiguo no hace nada: usa el botón Silenciar sonido.",
     opts: [[BuzE.ALL_ENABLED, "Con sonido (todo)"], [BuzE.DISABLED, "Silenciado (nada)"], [BuzE.NOTIFICATIONS_ONLY, "Solo avisos de mensajes"], [BuzE.SYSTEM_ONLY, "Solo sonidos del sistema"]],
     cur: (r) => r.config.device?.buzzerMode, set: (c, v) => (c.buzzerMode = Number(v)) },
+  { label: "📴 Emisión (TX)", kind: "cfg", sec: "lora", warn: "⚠️ Con la emisión apagada el nodo ya NO podrá contestarte: perderás el control remoto y solo se podrá volver a activar desde el propio nodo (su app, USB o pantalla). Úsalo solo si hay alguien allí, p. ej. para cambiar la antena. La radio se reiniciará.",
+    opts: [["1", "Activada (normal)"], ["0", "Apagada (solo escucha)"]], cur: (r) => (r.config.lora ? (r.config.lora.txEnabled === false ? "0" : "1") : undefined), set: (c, v) => (c.txEnabled = v === "1") },
   { label: "📊 Enviar telemetría cada", kind: "mod", sec: "telemetry",
     opts: iv, cur: (r) => r.module.telemetry?.deviceUpdateInterval, set: (c, v) => (c.deviceUpdateInterval = Number(v)) },
 ];

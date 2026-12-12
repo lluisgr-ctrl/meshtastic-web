@@ -3,7 +3,7 @@ import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
 import { DemoTransport } from "./demo-transport.js";
-import { create, toBinary, fromBinary } from "@bufbuild/protobuf";
+import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
@@ -86,6 +86,7 @@ class Panel {
     this.setupEmoji();
     this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
+    this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".delConv")) {
@@ -744,6 +745,7 @@ class Panel {
     if (air !== undefined) parts.push(`<span title="TX: ${air.toFixed(1)}% del tiempo que mi radio ha estado transmitiendo en la última hora.\nEn Europa (868 MHz) el límite legal es 10%; si se acerca, la radio deja de enviar un rato.">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
     const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
     if (s.kind === "ble" && s.transport?.bleQ) { parts.unshift(`<span class="bleq"></span>`); }
+    if ((s.lora || s.config?.lora)?.txEnabled === false) parts.unshift(`<span class="q r" title="La emisión (TX) de esta radio está APAGADA: recibe pero no envía nada (ni mensajes ni respuestas).\nVuelve a activarla en la pestaña Radio › 📡 Activar emisión.">📴 TX OFF</span>`);
     parts.push(`<span title="Nodos: ${active} se han oído en las últimas 2 horas, de ${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))} que conoce mi radio en total.\nEl primer número son los que probablemente están activos ahora.">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
     el.innerHTML = parts.join("");
     if (s.kind === "ble" && s.transport?.bleQ) { s.transport.onQ = () => this.renderBleQ(); this.renderBleQ(); }
@@ -974,6 +976,29 @@ class Panel {
     }
   }
 
+  // Apagar / encender la emisión LoRa (txEnabled). Útil para cambiar la antena sin riesgo.
+  async toggleTx() {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    const l = s.lora || s.config?.lora;
+    if (!l) return this.toast("Aún no se ha leído la configuración LoRa de la radio");
+    const turnOff = l.txEnabled !== false;
+    const msg = turnOff
+      ? "¿Apagar la emisión (TX) de esta radio?\n\nSeguirá recibiendo, pero NO enviará nada: ni mensajes, ni respuestas, ni repeticiones. Así puedes cambiar la antena sin riesgo de dañarla.\nLa radio se reiniciará.\n\n⚠️ Acuérdate de volver a activarla cuando termines."
+      : "¿Volver a activar la emisión (TX)?\nLa radio se reiniciará.\n\nAsegúrate de que la antena está bien puesta antes.";
+    if (!confirm(msg)) return;
+    const nv = clone(Protobuf.Config.Config_LoRaConfigSchema, l);
+    nv.txEnabled = !turnOff;
+    const d = s.device;
+    const res = await Promise.allSettled([d.beginEditSettings(), d.setConfig(create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: "lora", value: nv } })), d.commitEditSettings()]);
+    const bad = res.find((r) => r.status === "rejected");
+    if (bad) return this.toast("No se pudo cambiar: " + (bad.reason?.message || bad.reason));
+    s.lora = nv; if (s.config) s.config.lora = nv;
+    this.addLog(turnOff ? "Emisión (TX) APAGADA" : "Emisión (TX) activada");
+    this.toast(turnOff ? "📴 Emisión apagada. La radio se reinicia." : "📡 Emisión activada. La radio se reinicia.");
+    this.renderAll();
+  }
+
   renderRadio() {
     const s = this.state;
     const me = s.myNum ? s.nodes.get(s.myNum) : null;
@@ -1051,6 +1076,8 @@ class Panel {
       ["Activos", Object.keys(mc).length ? on.join(", ") || "ninguno" : undefined],
       ["Telemetría", tel ? "dispositivo " + every(tel.deviceUpdateInterval) + (tel.environmentMeasurementEnabled ? " · ambiente " + every(tel.environmentUpdateInterval) : "") : undefined],
     ]);
+    const txb = this.q(".btnTx");
+    if (txb) { const off = l?.txEnabled === false; txb.textContent = off ? "📡 Activar emisión (TX)" : "📴 Apagar emisión (TX)"; txb.className = "btnTx small " + (off ? "primary" : "danger"); txb.hidden = !l; }
     this.q(".radioInfo").innerHTML = G.map(([t, rows]) => `<tr class="rsec"><th colspan="2">${t}</th></tr>` + rows.map(([k, v, tip]) => `<tr${tip ? ` title="${esc(tip)}"` : ""}><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("")).join("");
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }
