@@ -119,10 +119,21 @@
   .meta { font-size:11px; color:var(--mut); margin-bottom:2px; }
   .statsbtn { display:block; margin-top:5px; padding:2px 8px; font-size:11px; color:var(--mut); background:transparent; border-color:var(--line); border-radius:6px; }
   .statsbtn:hover { color:var(--text); background:#203041; }
+  .statsbtn.ping { color:#0b1a12; background:var(--acc, #22c55e); border-color:transparent; font-weight:700; font-size:12px; padding:3px 10px; }
   .statsAll { padding:8px 10px; }
   .composer { flex:none; display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
   .composer textarea { flex:1; resize:none; height:44px; padding:10px; }
   .composer { position:relative; }
+  .composer textarea { min-width:0; }
+  .sendIco { display:none; }
+  @media (max-width:600px) {
+    .composer { gap:4px; padding:6px; }
+    .composer .emojiBtn, .composer .statsAll { font-size:17px; padding:2px 3px; min-width:0; width:30px; flex:none; background:transparent; border-color:transparent; }
+    .composer .sendBtn, body.easy .composer .sendBtn { padding:6px 12px; flex:none; font-size:18px; }
+    .sendTxt { display:none; } .sendIco { display:inline; }
+    .composer textarea { height:42px; padding:8px; }
+    .composer textarea::placeholder { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  }
   .bleq { font-weight:800; font-size:11px; cursor:help; letter-spacing:-.5px; }
   .bleq.good { color:#22c55e; } .bleq.mid { color:#eab308; } .bleq.bad { color:#ef4444; }
   .emojiBtn { font-size:20px; padding:4px 8px; }
@@ -381,7 +392,7 @@
           <button class="posBtn emojiBtn" title="Enviar mi posición solo a esta conversación">📍</button>
           <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="200"></textarea>
           <button class="statsAll" title="Enviar mis estadísticas (batería, uso del canal, nodos) a esta conversación" disabled>📊</button>
-          <button class="sendBtn primary" disabled>Enviar</button>
+          <button class="sendBtn primary" disabled title="Enviar"><span class="sendTxt">Enviar</span><span class="sendIco">➤</span></button>
         </div>
       </div>
     </section>

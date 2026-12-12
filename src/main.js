@@ -837,8 +837,11 @@ class Panel {
       if (!m.mine) {
         const rb = document.createElement("button");
         rb.className = "statsbtn";
-        rb.textContent = "📊 Responder con mis stats";
-        rb.title = "Envía cómo recibo su mensaje (señal, saltos) y el estado de mi radio";
+        // Si el mensaje parece un ping/prueba, el botón se destaca como respuesta al ping.
+        const isPing = /\b(ping|test|prueba|probando|me (recib|copi|oy)|copia|radio check|qsl)/i.test(m.text || "");
+        if (isPing) rb.classList.add("ping");
+        rb.textContent = isPing ? "🏓 Responder al ping" : "📊 Responder con mis stats";
+        rb.title = "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
         rb.onclick = () => this.sendStats(m);
         div.append(rb);
       }
