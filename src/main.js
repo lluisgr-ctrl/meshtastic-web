@@ -531,7 +531,8 @@ class Panel {
     return pick ? pick.shortName || hexId(pick.num) : "?" + b.toString(16).padStart(2, "0");
   }
   relayHtml(m) {
-    if (!m.relay || !m.hops || m.mqtt) return "";
+    if (!m.hops || m.mqtt || m.hopsApprox) return "";
+    if (!m.relay) return `<span class="relay" title="La radio no dijo quién lo repitió (el repetidor tiene firmware anterior a 2.6, o el mensaje es de antes de esta versión de la app)">vía ?</span>`;
     const nm = this.relayName(m.relay);
     const cand = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === m.relay), near = cand.filter((n) => n.hops === 0);
     const pick = nm.startsWith("?") ? 0 : (near.length === 1 ? near[0] : cand[0])?.num;
