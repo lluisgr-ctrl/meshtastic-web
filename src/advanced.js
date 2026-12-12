@@ -229,7 +229,7 @@ function renderChannels(ctx, body) {
     const st = ch.settings || create(P.Channel.ChannelSettingsSchema);
     const f = document.createElement("form");
     f.className = "pform chan";
-    f.innerHTML = `<div class="chhead">Canal ${i}${i > 0 && ch.role !== 0 ? ` <button type="button" class="small delch" title="Quitar este canal de la radio">🗑️ Borrar canal</button>` : ""}</div>
+    f.innerHTML = `<div class="chhead">Canal ${i}${i > 0 && ch.role !== 0 ? ` <button type="button" class="small mkprim" title="Intercambia este canal con el principal (canal 0)">⭐ Hacer principal</button> <button type="button" class="small delch" title="Quitar este canal de la radio">🗑️ Borrar canal</button>` : ""}</div>
       <label class="frow" data-help="ch.role"><span>Rol</span><select data-k="role">${[[0, "Desactivado"], [1, "Primario"], [2, "Secundario"]].filter(([v]) => (i === 0 ? v === 1 : v !== 1)).map(([v, t]) => `<option value="${v}" ${ch.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="frow" data-help="ch.name"><span>Nombre</span><input data-k="name" maxlength="11" value="${ctx.esc(st.name || "")}" placeholder="${i === 0 ? "(por defecto según preset)" : ""}"></label>
       <label class="frow" data-help="ch.psk"><span>Clave (base64)</span><input data-k="psk" class="mono" value="${b64(st.psk)}"></label>
@@ -246,6 +246,8 @@ function renderChannels(ctx, body) {
       }
       inp.value = b.dataset.psk === "rand" ? b64(crypto.getRandomValues(new Uint8Array(32))) : b.dataset.psk === "def" ? "AQ==" : "";
     }));
+    const mk = f.querySelector(".mkprim");
+    if (mk) mk.onclick = () => makePrimaryLocal(ctx, i);
     const del = f.querySelector(".delch");
     if (del) del.onclick = async () => {
       if (!confirm(`¿Borrar el canal ${i} "${st.name || "Canal " + i}" de la radio? Dejarás de recibir sus mensajes.`)) return;
@@ -306,6 +308,44 @@ function channelUrl(ctx) {
   return "https://meshtastic.org/e/#" + b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+// Intercambia el canal i con el 0 (principal), conservando nombre, clave y ajustes de los dos.
+export function primaryWarning(lora, name0, nameI) {
+  const freqWarn = lora && !lora.overrideFrequency && !lora.channelNum
+    ? "\n\n⚠️ Tu radio calcula la frecuencia a partir del nombre del canal principal: al cambiarlo CAMBIARÁ LA FRECUENCIA y dejarás de oír a quien no haga lo mismo. (Para evitarlo, fija la frecuencia o el slot en LoRa.)" : "";
+  return `¿Hacer principal «${nameI}»?\n\n«${nameI}» pasará a ser el canal 0 y «${name0}» pasará a su hueco; no se borra ninguno.\n\nOjo: tu radio anuncia su nombre, posición y telemetría solo por el canal principal, así que quien solo tenga «${name0}» dejará de ver esos datos tuyos (los mensajes en «${name0}» siguen funcionando).${freqWarn}\n\nLa radio puede reiniciarse.`;
+}
+export function swapToPrimary(ch0, chI, i) {
+  const n0 = clone(P.Channel.ChannelSchema, chI); n0.index = 0; n0.role = 1;
+  const nI = clone(P.Channel.ChannelSchema, ch0); nI.index = i; nI.role = 2;
+  return [n0, nI];
+}
+async function makePrimaryLocal(ctx, i) {
+  const s = ctx.state, ch0 = s.channelsRaw.get(0), chI = s.channelsRaw.get(i);
+  if (!ch0 || !chI) return ctx.toast("Faltan datos de los canales; vuelve a conectar la radio");
+  const nm = (c, k) => c.settings?.name || (k === 0 ? "por defecto" : "Canal " + k);
+  if (!confirm(primaryWarning(s.lora || s.config.lora, nm(ch0, 0), nm(chI, i)))) return;
+  const [n0, nI] = swapToPrimary(ch0, chI, i);
+  try {
+    await adminBatch(ctx, [() => s.device.setChannel(n0), () => s.device.setChannel(nI)], true);
+    s.channelsRaw.set(0, n0); s.channelsRaw.set(i, nI);
+    ctx.toast("Guardado. Comprobando…");
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    await sleep(2500);
+    const t0 = Date.now();
+    while (!(ctx.state.device && ctx.state.status === 7) && Date.now() - t0 < 60000) await sleep(500);
+    const st = ctx.state;
+    st.channelsRaw.delete(0); st.channelsRaw.delete(i);
+    st.device.getChannel(0).catch(() => {}); st.device.getChannel(i).catch(() => {});
+    for (let k = 0; k < 40 && !(st.channelsRaw.get(0) && st.channelsRaw.get(i)); k++) await sleep(250);
+    const g0 = st.channelsRaw.get(0)?.settings?.name, gI = st.channelsRaw.get(i)?.settings?.name;
+    const ok = g0 === n0.settings?.name && gI === nI.settings?.name;
+    ctx.toast(ok ? `✅ Ahora el principal es «${g0 || "por defecto"}»` : "⚠️ La radio no confirmó el cambio; revisa los canales");
+    ctx.addLog(`Canal principal cambiado: 0=${g0 ?? "?"} · ${i}=${gI ?? "?"}${ok ? "" : " (no coincide)"}`);
+  } catch (e) { ctx.toast("No se pudo: " + errText(e)); }
+  renderConfig(ctx); ctx.renderAll?.();
+}
+export { makePrimaryLocal };
+
 // Asistente del botón de aviso en la radio conectada.
 export function primaryInfo(raw) {
   const st = raw?.settings, psk = st?.psk;
@@ -317,6 +357,8 @@ function renderButton(ctx, body) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   renderButtonWizard(body, {
     cur: s.moduleConfig.detectionSensor || null, hw: me.hwModel, primary: pi.name || s.channels.get(0)?.name, primaryDefault: pi.isDefault,
+    channels: [...s.channelsRaw.values()].filter((c) => c.index > 0 && c.role !== 0).map((c) => [c.index, c.settings?.name || "Canal " + c.index]),
+    makePrimary: async (i) => { await makePrimaryLocal(ctx, i); ctx.cfgSection = "button"; renderConfig(ctx); },
     save: async (cfg, gpsOff) => {
       const st = ctx.state, writes = [() => st.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: "detectionSensor", value: cfg } }))];
       if (gpsOff && st.config.position && st.config.position.gpsMode !== P.Config.Config_PositionConfig_GpsMode.NOT_PRESENT) {

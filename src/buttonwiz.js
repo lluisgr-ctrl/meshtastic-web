@@ -68,6 +68,7 @@ export function renderButtonWizard(root, opts) {
   <p class="mut">Conecta un pulsador a la radio y, al apretarlo, enviará un mensaje al canal principal${opts.primary ? ` <b>#${esc(opts.primary)}</b>` : ""}. Usa el módulo <i>Detection Sensor</i> del firmware.</p>
   ${cur?.enabled ? `<p class="okbox">✅ Ahora mismo está activado: pin ${cur.monitorPin}, mensaje «${esc(cur.name || "")} detected».</p>` : ""}
   ${opts.primaryDefault ? `<p class="warn">⚠️ Tu canal principal es el público por defecto: el firmware NO envía avisos por él. Usa un canal principal propio (con su clave).</p>` : ""}
+  ${opts.channels?.length ? `<p class="btns"><span class="mut">¿Quieres que vaya a otro canal?</span> <select class="bwCh">${opts.channels.map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join("")}</select> <button type="button" class="small bwMk">⭐ Hacer principal</button></p>` : ""}
   <form class="pform bwiz">
     <label class="frow"><span>Placa y pin</span><select class="bwBoard">${BOARDS.map((b) => `<option value="${b.id}" ${b === guess ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
     <label class="frow bwPinRow"><span>Número de pin</span><input class="bwPin" type="number" min="0" max="48" value="${cur?.monitorPin || ""}"></label>
@@ -100,6 +101,8 @@ export function renderButtonWizard(root, opts) {
       <div class="bwSvg">${wiringSvg(b)}</div>
       <p class="mut">No hace falta resistencia: la radio activa la suya interna (pull-up). Al apretar, el pin pasa a 0 V y la radio envía el aviso.</p>`;
   };
+  const mkb = root.querySelector(".bwMk");
+  if (mkb) mkb.onclick = async () => { mkb.disabled = true; try { await opts.makePrimary(Number(root.querySelector(".bwCh").value)); } catch (e) { alert("No se pudo: " + (e?.message || e)); } finally { mkb.disabled = false; } };
   ["change", "input"].forEach((ev) => root.addEventListener(ev, upd));
   upd();
   const show = (c) => {

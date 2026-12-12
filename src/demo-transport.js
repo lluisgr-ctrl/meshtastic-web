@@ -148,6 +148,7 @@ export class DemoTransport {
   _localAdmin(p) {
     const A = Protobuf.Admin;
     const req = fromBinary(A.AdminMessageSchema, p.payloadVariant.value.payload);
+    if (req.payloadVariant.case === "setChannel") { (this._chs ||= {})[req.payloadVariant.value.index] = req.payloadVariant.value; return; }
     if (req.payloadVariant.case === "setModuleConfig") { (this._mods ||= {})[req.payloadVariant.value.payloadVariant.case] = req.payloadVariant.value; return; }
     if (req.payloadVariant.case === "getModuleConfigRequest") {
       const names = Protobuf.ModuleConfig.ModuleConfigSchema.oneofs[0].fields.map((f) => f.localName), k = names[req.payloadVariant.value];
@@ -162,7 +163,7 @@ export class DemoTransport {
     }
     if (req.payloadVariant.case !== "getChannelRequest") return;
     const i = req.payloadVariant.value - 1;
-    const ch = i === 0 ? { index: 0, role: 1, settings: { name: "" } } : i === 1 ? { index: 1, role: 2, settings: { name: "Familia" } } : { index: i, role: 0 };
+    const ch = this._chs?.[i] ? this._chs[i] : i === 0 ? { index: 0, role: 1, settings: { name: "" } } : i === 1 ? { index: 1, role: 2, settings: { name: "Familia" } } : { index: i, role: 0 };
     const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getChannelResponse", value: ch } }));
     this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
   }
