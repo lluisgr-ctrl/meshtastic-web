@@ -767,6 +767,7 @@ class Panel {
   async fetchMissingChannels(only) {
     const s = this.state;
     if (s.status !== 7 || s.fetchingCh) return;
+    if (!s.lora && !s.loraAsked) { s.loraAsked = true; s.device.getConfig(Protobuf.Admin.AdminMessage_ConfigType.LORA_CONFIG).catch(() => {}); }
     const want = (only ?? [0, 1, 2, 3, 4, 5, 6, 7]).filter((i) => !s.channels.has(i) && !s.chAsked?.has(i));
     if (!want.length) return;
     s.fetchingCh = true; s.chAsked ??= new Set();
@@ -980,8 +981,14 @@ class Panel {
   async toggleTx() {
     const s = this.state;
     if (!this.ready()) return this.toast("Conecta una radio primero");
-    const l = s.lora || s.config?.lora;
-    if (!l) return this.toast("Aún no se ha leído la configuración LoRa de la radio");
+    let l = s.lora || s.config?.lora;
+    if (!l) { // la radio no la mandó al conectar: se pide ahora
+      this.toast("Leyendo la configuración LoRa de la radio…");
+      try { await s.device.getConfig(Protobuf.Admin.AdminMessage_ConfigType.LORA_CONFIG); } catch {}
+      for (let i = 0; i < 40 && !(s.lora || s.config?.lora); i++) await new Promise((r) => setTimeout(r, 200));
+      l = s.lora || s.config?.lora;
+      if (!l) return this.toast("La radio no ha contestado. Prueba otra vez en unos segundos.");
+    }
     const turnOff = l.txEnabled !== false;
     const msg = turnOff
       ? "¿Apagar la emisión (TX) de esta radio?\n\nSeguirá recibiendo, pero NO enviará nada: ni mensajes, ni respuestas, ni repeticiones. Así puedes cambiar la antena sin riesgo de dañarla.\nLa radio se reiniciará.\n\n⚠️ Acuérdate de volver a activarla cuando termines."
@@ -1077,7 +1084,7 @@ class Panel {
       ["Telemetría", tel ? "dispositivo " + every(tel.deviceUpdateInterval) + (tel.environmentMeasurementEnabled ? " · ambiente " + every(tel.environmentUpdateInterval) : "") : undefined],
     ]);
     const txb = this.q(".btnTx");
-    if (txb) { const off = l?.txEnabled === false; txb.textContent = off ? "📡 Activar emisión (TX)" : "📴 Apagar emisión (TX)"; txb.className = "btnTx small " + (off ? "primary" : "danger"); txb.hidden = !l; }
+    if (txb) { const off = l?.txEnabled === false; txb.textContent = off ? "📡 Activar emisión (TX)" : "📴 Apagar emisión (TX)"; txb.className = "btnTx small " + (off ? "primary" : "danger"); txb.hidden = !s.device; }
     this.q(".radioInfo").innerHTML = G.map(([t, rows]) => `<tr class="rsec"><th colspan="2">${t}</th></tr>` + rows.map(([k, v, tip]) => `<tr${tip ? ` title="${esc(tip)}"` : ""}><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("")).join("");
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }

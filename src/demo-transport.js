@@ -148,6 +148,11 @@ export class DemoTransport {
   _localAdmin(p) {
     const A = Protobuf.Admin;
     const req = fromBinary(A.AdminMessageSchema, p.payloadVariant.value.payload);
+    if (req.payloadVariant.case === "getConfigRequest" && req.payloadVariant.value === 5) {
+      const cfg = create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: "lora", value: { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } } });
+      const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getConfigResponse", value: cfg } }));
+      return this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
+    }
     if (req.payloadVariant.case !== "getChannelRequest") return;
     const i = req.payloadVariant.value - 1;
     const ch = i === 0 ? { index: 0, role: 1, settings: { name: "" } } : i === 1 ? { index: 1, role: 2, settings: { name: "Familia" } } : { index: i, role: 0 };
