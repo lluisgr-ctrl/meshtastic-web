@@ -616,7 +616,8 @@ class Panel {
     if (snr) parts.push("SNR " + snr.toFixed(1) + "dB");
     if (rssi) parts.push("RSSI " + rssi + "dBm");
     if (km !== null) parts.push(km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0) + " km");
-    parts.push("de " + (a.shortName || this.hexId(s.myNum)));
+    const place = localStorage.getItem("mesh.pongPlace") ?? "BCN"; // lugar que se añade al pong
+    parts.push("de " + (a.shortName || this.hexId(s.myNum)) + (place ? " desde " + place : ""));
     let txt = parts.join(" · ");
     while (new TextEncoder().encode(txt).length > 200) txt = txt.slice(0, -1);
     return txt;
