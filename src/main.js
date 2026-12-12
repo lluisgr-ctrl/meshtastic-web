@@ -80,7 +80,8 @@ class Panel {
       catch (e) { this.toast("No se pudo actualizar: " + (e?.message || e)); }
     };
     this.q(".btnClose").onclick = () => closePanel(this);
-    this.qa(".tabs button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
+    this.qa(".tabs button").forEach((b) => (b.onclick = () => { this.state.focusNum = null; this.setTab(b.dataset.tab); }));
+    this.q(".messages").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.showNode(Number(t.dataset.num)); });
     this.q(".sendBtn").onclick = () => this.send();
     this.q(".statsAll").onclick = () => this.sendStats(null);
     this.setupEmoji();
@@ -512,6 +513,14 @@ class Panel {
     this.addLog(`Mensaje sin confirmar (${why})`);
   }
 
+  // Abre la ficha de un nodo en la pestaña Nodos/Personas (desde un nombre en el chat).
+  showNode(num) {
+    if (!this.state.nodes.has(num)) return this.toast("No tengo ese nodo en la lista");
+    this.state.focusNum = num;
+    this.setTab("nodes");
+    this.renderAll();
+  }
+
   // Último repetidor de un paquete: el firmware 2.6+ solo da el último byte de su ID.
   // Se busca entre los nodos conocidos (mejor los que oigo directos); si hay duda, "?xx".
   relayName(b) {
@@ -524,7 +533,9 @@ class Panel {
   relayHtml(m) {
     if (!m.relay || !m.hops || m.mqtt) return "";
     const nm = this.relayName(m.relay);
-    return `<span class="relay" title="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
+    const cand = [...this.state.nodes.values()].filter((n) => n.num !== this.state.myNum && (n.num & 0xff) === m.relay), near = cand.filter((n) => n.hops === 0);
+    const pick = nm.startsWith("?") ? 0 : (near.length === 1 ? near[0] : cand[0])?.num;
+    return `<span class="relay${pick ? " nlink" : ""}"${pick ? ` data-num="${pick}"` : ""} title="Última radio que lo repitió antes de llegarte${nm.startsWith("?") ? " (no sé cuál: termina en " + nm.slice(1) + ")" : ""}">vía ${esc(nm)}</span>`;
   }
 
   // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
@@ -865,9 +876,9 @@ class Panel {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">${m.hopsApprox ? "~" : ""}${m.hops} 🐇</span>` : "";
         const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : this.relayHtml(m) ? " " + this.relayHtml(m) : "";
-        head.innerHTML = `<b>${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
+        head.innerHTML = `<b class="nlink" data-num="${m.from}" title="Ver ficha de ${esc(ln)}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
-        : esc((m.imp ? "📥 " : "") + (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + fmtTime(m.time) + mark) + rxTxt;
+        : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}" title="Ver ficha de ${esc(this.longName(m.from))}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + fmtTime(m.time) + mark) + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
@@ -906,6 +917,7 @@ class Panel {
     const hours = easy ? 24 : Number(this.q(".nodeFilter").value) || 0;
     const term = easy ? "" : this.q(".nodeSearch").value.trim().toLowerCase();
     const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
+    if (s.focusNum && s.nodes.has(s.focusNum)) return { list: [s.nodes.get(s.focusNum)], total: all.length, focus: true };
     const favOnly = !easy && this.q(".nodeFilter").value === "fav";
     let list = favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
     if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
@@ -950,9 +962,16 @@ class Panel {
   renderNodes() {
     const s = this.state;
     const el = this.q(".nodes");
-    const { list: nodes, total } = this.visibleNodes();
+    const { list: nodes, total, focus } = this.visibleNodes();
     this.q(".nodeShown").textContent = total ? `${nodes.length}/${total}` : "";
-    el.innerHTML = nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? (app.mode === "easy" ? "Ahora mismo no hay nadie al alcance." : "Ningún nodo coincide con el filtro.") : "Esperando nodos…"}</p>`;
+    el.innerHTML = focus ? "" : nodes.length ? "" : `<p class="empty">${!s.device ? "Sin conexión." : total ? (app.mode === "easy" ? "Ahora mismo no hay nadie al alcance." : "Ningún nodo coincide con el filtro.") : "Esperando nodos…"}</p>`;
+    if (focus) {
+      const bar = document.createElement("div");
+      bar.className = "focusbar";
+      bar.innerHTML = `<button class="small">← Ver todos</button>`;
+      bar.querySelector("button").onclick = () => { s.focusNum = null; this.renderAll(); };
+      el.append(bar);
+    }
     if (app.mode === "easy") return this.renderNodesEasy(nodes);
     for (const n of nodes) {
       const card = document.createElement("div");
