@@ -73,6 +73,7 @@ export function renderButtonWizard(root, opts) {
     <label class="frow"><span>Placa y pin</span><select class="bwBoard">${BOARDS.map((b) => `<option value="${b.id}" ${b === guess ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
     <label class="frow bwPinRow"><span>Número de pin</span><input class="bwPin" type="number" min="0" max="48" value="${cur?.monitorPin || ""}"></label>
     <p class="bwNote mut"></p>
+    <label class="frow"><span>Tipo de pulsador</span><select class="bwKind"><option value="gnd" ${cur?.usePullup === false && cur?.detectionTriggerType === TRIG.RISING_EDGE ? "" : "selected"}>Pulsador suelto entre señal y GND</option><option value="grove" ${cur?.usePullup === false && cur?.detectionTriggerType === TRIG.RISING_EDGE ? "selected" : ""}>Módulo Grove Button (Seeed, enchufar y listo)</option></select></label>
     <label class="frow"><span>Texto (máx. 20)</span><input class="bwName" maxlength="20" value="${esc(cur?.name || "SOS")}"></label>
     <p class="mut">Se envía así: <b class="bwPrev"></b> <small>(el firmware añade «detected» en inglés)</small></p>
     <label class="frow"><span>No repetir antes de (s)</span><input class="bwMin" type="number" min="0" value="${cur?.minimumBroadcastSecs || 30}"></label>
@@ -94,12 +95,14 @@ export function renderButtonWizard(root, opts) {
       <p><b>Necesitas:</b></p>
       <ul>
         <li>Un <b>cable Grove de 4 pines con un extremo suelto</b> (se vende como «Grove to female jumper», «Grove pigtail» o «cable HY2.0 4P 20 cm con terminales»). El conector es el Grove estándar de 2,0 mm.</li>
-        <li>Un <b>pulsador normalmente abierto</b> (por ejemplo un pulsador de panel de 12–16 mm o una seta de emergencia «NO»). También vale el módulo <b>Grove Button</b> de Seeed, pero ese da 3,3 V al pulsar: con él hay que cambiar la lógica (pídemelo).</li>
+        <li>Un <b>pulsador normalmente abierto</b> (por ejemplo un pulsador de panel de 12–16 mm o una seta de emergencia «NO»). <i>O bien</i> el módulo <b>Grove Button</b> de Seeed: con él no hay que soldar, se enchufa con un cable Grove normal (elige «Módulo Grove Button» arriba).</li>
         <li>Opcional: funda termorretráctil o cinta para aislar.</li>
       </ul>
+      ${$(".bwKind").value === "grove" ? `<p><b>Conexión con el módulo Grove Button:</b> une ${esc(b.port)} con el módulo usando un <b>cable Grove normal (4 pines en los dos extremos)</b>. El módulo se alimenta por el cable rojo y al pulsar pone 3,3 V en el cable amarillo, así que elige en «Placa y pin» la opción del <b>cable amarillo</b>.</p>` : ""}
+      <div ${$(".bwKind").value === "grove" ? 'style="display:none"' : ""}>
       <p><b>Conexión:</b> enchufa el cable en ${esc(b.port)}. Une el cable <b>${esc(b.wire || "de señal")}</b> a una pata del pulsador y el <b>negro (GND)</b> a la otra. El <b>rojo</b> y el otro color no se usan: aíslalos para que no toquen nada.</p>
       <div class="bwSvg">${wiringSvg(b)}</div>
-      <p class="mut">No hace falta resistencia: la radio activa la suya interna (pull-up). Al apretar, el pin pasa a 0 V y la radio envía el aviso.</p>`;
+      <p class="mut">No hace falta resistencia: la radio activa la suya interna (pull-up). Al apretar, el pin pasa a 0 V y la radio envía el aviso.</p></div>`;
   };
   const mkb = root.querySelector(".bwMk");
   if (mkb) mkb.onclick = async () => { mkb.disabled = true; try { await opts.makePrimary(Number(root.querySelector(".bwCh").value)); } catch (e) { alert("No se pudo: " + (e?.message || e)); } finally { mkb.disabled = false; } };
@@ -118,7 +121,7 @@ export function renderButtonWizard(root, opts) {
     Object.assign(cfg, {
       enabled: $(".bwOn").checked, monitorPin: pin, name: ($(".bwName").value.trim() || "SOS").slice(0, 20),
       minimumBroadcastSecs: Math.max(0, Number($(".bwMin").value) || 0), stateBroadcastSecs: 0,
-      sendBell: $(".bwBell").checked, usePullup: true, detectionTriggerType: TRIG.FALLING_EDGE,
+      sendBell: $(".bwBell").checked, ...($(".bwKind").value === "grove" ? { usePullup: false, detectionTriggerType: TRIG.RISING_EDGE } : { usePullup: true, detectionTriggerType: TRIG.FALLING_EDGE }),
     });
     const gpsOff = !!b.gpsOff && cfg.enabled;
     if (!confirm(`¿Guardar el botón de aviso?\n\nPin ${pin} · mensaje «${cfg.name} detected»${cfg.sendBell ? " 🔔" : ""}${gpsOff ? "\nSe desactivará el GPS (ese puerto queda para el botón)." : ""}\n\nLa radio se reiniciará.`)) return;
