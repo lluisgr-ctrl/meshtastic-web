@@ -595,12 +595,19 @@ class Panel {
     if (!this.ready()) return this.toast("Conecta una radio primero");
     if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
     input.value = "";
-    const [type, val] = s.current.split(":");
+    return this.sendTextTo(s.current, text);
+  }
+
+  // Envía un texto a una conversación (canal "ch:N" o privado "dm:NUM"). Lo usan Enviar y Reenviar.
+  async sendTextTo(key, text) {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    const [type, val] = key.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
     try {
       const pid = s.device.sendText(text, dest, true, channel);
-      const last = (s.convs[s.current] || []).filter((x) => x.mine).pop();
+      const last = (s.convs[key] || []).filter((x) => x.mine).pop();
       if (last?.id) this.addLog(`Mensaje enviado (paquete ${last.id})${type === "dm" ? " a " + this.nodeName(dest) : ""}`);
       const id = await pid;
       this.setMsgStatus(id, "ack", undefined, true);
@@ -915,6 +922,14 @@ class Panel {
         rb.title = isPing ? "Responde «🏓 pong @su nombre» con saltos, SNR, RSSI y distancia" : "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
         rb.onclick = () => this.sendStats(m, isPing);
         div.append(rb);
+      } else if (!m.pos && m.text && (m.status === "error" || m.status === "sent" || (m.status === "sending" && Date.now() - m.time > 60000))) {
+        const rs = document.createElement("button");
+        rs.className = "statsbtn resend ping";
+        rs.textContent = "🔁 Reenviar";
+        rs.title = "No se confirmó: vuelve a enviarlo a la misma conversación";
+        const key = s.current;
+        rs.onclick = () => { this.toBottom(); this.sendTextTo(key, m.text); };
+        div.append(rs);
       }
       box.append(div);
     }
