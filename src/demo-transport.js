@@ -156,8 +156,11 @@ export class DemoTransport {
       const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getModuleConfigResponse", value: mc } }));
       return this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
     }
-    if (req.payloadVariant.case === "getConfigRequest" && req.payloadVariant.value === 5) {
-      const cfg = create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: "lora", value: { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } } });
+    if (req.payloadVariant.case === "setConfig") { (this._cfgs ||= {})[req.payloadVariant.value.payloadVariant.case] = req.payloadVariant.value; return; }
+    if (req.payloadVariant.case === "getConfigRequest") {
+      const k = Protobuf.Config.ConfigSchema.oneofs[0].fields[req.payloadVariant.value]?.localName;
+      if (!k) return;
+      const cfg = this._cfgs?.[k] || create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: k, value: k === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : {} } });
       const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getConfigResponse", value: cfg } }));
       return this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
     }

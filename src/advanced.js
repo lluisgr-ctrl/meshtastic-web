@@ -448,6 +448,130 @@ export function bindMaintenance(ctx) {
   ctx.q("#mResetNodes").onclick = need(() => confirm("¿Borrar la lista de nodos guardada en la radio?") && run(ctx, () => s().device.resetNodes(), "Lista de nodos borrada"));
   ctx.q("#mFactory").onclick = need(() => confirm("¿Restablecer TODA la configuración de fábrica? Se perderán canales y claves.") && confirm("¿Seguro? No se puede deshacer.") && run(ctx, () => s().device.factoryResetConfig(), "Restablecimiento enviado"));
   ctx.q("#mExport").onclick = need(() => exportConfig(ctx));
+  const fi = ctx.q("#mRestoreFile");
+  ctx.q("#mRestore").onclick = need(() => { fi.value = ""; fi.click(); });
+  fi.onchange = async () => {
+    const f = fi.files?.[0];
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { return ctx.toast("Ese archivo no es una copia JSON válida"); }
+    if (!data || (!data.config && !data.modulos && !data.canales)) return ctx.toast("Ese archivo no parece una copia de seguridad de esta app");
+    openRestore(ctx, data, f.name);
+  };
+}
+
+const serCfg = (v) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === "bigint" ? x.toString() : x instanceof Uint8Array ? { base64: b64(x) } : x)));
+const same = (a, b) => JSON.stringify(serCfg(a)) === JSON.stringify(b ?? null);
+
+// Convierte lo guardado en el JSON (bigint como texto, bytes como {base64}) de vuelta a un mensaje protobuf.
+function fromSer(desc, o) {
+  const init = {};
+  const scal = (t, x) => (t === 12 ? (x && typeof x === "object" && "base64" in x ? unb64(x.base64) : new Uint8Array()) : [3, 4, 6, 16, 18].includes(t) ? BigInt(x ?? 0) : x);
+  const one = (f, x, kind) => (kind === "message" ? fromSer(f.message, x || {}) : kind === "scalar" ? scal(f.scalar, x) : x);
+  for (const f of desc.fields) {
+    let v;
+    if (f.oneof) { const ov = o?.[f.oneof.localName]; if (!ov || ov.case !== f.localName) continue; v = ov.value; } else v = o?.[f.localName];
+    if (v === undefined || v === null) continue;
+    let out;
+    if (f.fieldKind === "list") out = (Array.isArray(v) ? v : []).map((x) => one(f, x, f.listKind));
+    else if (f.fieldKind === "map") { out = {}; for (const [k, x] of Object.entries(v)) out[k] = one(f, x, f.mapKind); }
+    else out = one(f, v, f.fieldKind);
+    if (f.oneof) init[f.oneof.localName] = { case: f.localName, value: out }; else init[f.localName] = out;
+  }
+  return create(desc, init);
+}
+
+function openRestore(ctx, data, fname) {
+  const s = ctx.state, esc = ctx.esc;
+  const cfgF = P.Config.ConfigSchema.oneofs[0].fields, modF = P.ModuleConfig.ModuleConfigSchema.oneofs[0].fields;
+  const other = data.nodo && data.nodo !== ctx.hexId(s.myNum);
+  const items = [];
+  // Usuario (nombres)
+  if (data.usuario?.longName) {
+    const cur = s.myUser || {};
+    const diff = cur.longName !== data.usuario.longName || cur.shortName !== data.usuario.shortName;
+    items.push({ id: "owner", label: `👤 Nombre: ${esc(data.usuario.shortName || "")} · ${esc(data.usuario.longName)}`, diff, def: diff && !other,
+      note: other ? "La copia es de otra radio: si lo marcas, esta radio tendrá el mismo nombre." : "",
+      write: () => { const nu = s.myUser ? clone(P.Mesh.UserSchema, s.myUser) : create(P.Mesh.UserSchema); Object.assign(nu, { longName: data.usuario.longName, shortName: data.usuario.shortName, isLicensed: !!data.usuario.isLicensed }); return () => s.device.setOwner(nu); } });
+  }
+  for (const [k, v] of Object.entries(data.config || {})) {
+    const f = cfgF.find((x) => x.localName === k);
+    if (!f || k === "sessionkey" || !v) continue;
+    const diff = !same(s.config[k], v), sec = k === "security";
+    items.push({ id: "c." + k, kind: "c", key: k, idx: cfgF.indexOf(f), val: v, label: "⚙️ " + (CONFIG_SECTIONS[k] || humanize(k)), diff, def: diff && !sec,
+      note: sec ? "Incluye las claves privadas: solo márcalo si restauras la MISMA radio (si no, tendrías dos radios con la misma identidad)." : k === "bluetooth" && diff ? "Cambia el Bluetooth (PIN/modo): puede que tengas que volver a emparejar." : k === "lora" && diff ? "Cambia la radio LoRa (región/frecuencia): si no coincide con tu grupo, dejarás de oírlos." : "",
+      write: () => { const msg = fromSer(f.message, v); return () => s.device.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
+  }
+  for (const [k, v] of Object.entries(data.modulos || {})) {
+    const f = modF.find((x) => x.localName === k);
+    if (!f || !v) continue;
+    const diff = !same(s.moduleConfig[k], v);
+    items.push({ id: "m." + k, kind: "m", key: k, idx: modF.indexOf(f), val: v, label: "🧩 " + (MODULE_SECTIONS[k] || humanize(k)), diff, def: diff,
+      write: () => { const msg = fromSer(f.message, v); return () => s.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
+  }
+  const chs = (data.canales || []).filter((c) => c && Number.isInteger(c.index) && c.index >= 0 && c.index < 8);
+  if (chs.length) {
+    const changed = chs.filter((c) => !same(s.channelsRaw.get(c.index), c));
+    const names = chs.filter((c) => c.role !== 0).map((c) => esc(c.settings?.name || (c.index === 0 ? "por defecto" : "Canal " + c.index))).join(", ");
+    items.push({ id: "ch", label: `📻 Canales (${chs.filter((c) => c.role !== 0).length}): ${names}`, diff: changed.length > 0, def: changed.length > 0, chs: changed,
+      note: changed.length ? `${changed.length} canal(es) distintos de los que tiene ahora la radio. Los canales que la radio tenga y la copia no, se quedan como están.` : "",
+      write: () => changed.map((c) => { const m = fromSer(P.Channel.ChannelSchema, c); return () => s.device.setChannel(m); }) });
+  }
+  document.querySelector(".bwOverlay")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "bwOverlay";
+  const when = data.exportado ? new Date(data.exportado).toLocaleString() : "?";
+  ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button>
+    <h3>♻️ Restaurar copia de seguridad</h3>
+    <p class="mut">${esc(fname)} · copia de <b>${esc(data.usuario?.shortName || data.nodo || "?")}</b> (${esc(data.nodo || "?")}) del ${esc(when)}${data.firmware ? " · fw " + esc(data.firmware) : ""}</p>
+    ${other ? `<p class="whyhelp">⚠️ Esta copia es de <b>otra radio</b> (${esc(data.nodo)}). Se puede usar para clonar la configuración, pero no se marcan el nombre ni la seguridad.</p>` : ""}
+    <p>Marca lo que quieres volver a meter en <b>${esc(ctx.nodeName(s.myNum))}</b>. Lo que ya es igual no se toca.</p>
+    <div class="rsList">${items.map((it, i) => (it.diff ? `<label class="frow check rsItem"><span>${it.label} <b class="q y">cambia</b>${it.note ? `<br><small class="mut">${it.note}</small>` : ""}</span><input type="checkbox" data-i="${i}" ${it.def ? "checked" : ""}></label>` : "")).join("") || '<p class="okbox">✅ La radio ya tiene exactamente lo mismo que la copia: no hay nada que restaurar.</p>'}</div>
+    ${items.some((it) => !it.diff) ? `<details class="mut"><summary>${items.filter((it) => !it.diff).length} apartados ya son iguales (no se tocan)</summary>${items.filter((it) => !it.diff).map((it) => it.label).join(" · ")}</details>` : ""}
+    <p class="btns"><button class="primary rsGo">♻️ Restaurar lo marcado</button> <button class="small rsAll">Marcar todo lo que cambia</button></p>
+    <div class="rsOut"></div></div>`;
+  document.body.append(ov);
+  ov.querySelector(".bwClose").onclick = () => ov.remove();
+  const boxes = () => [...ov.querySelectorAll("input[data-i]")];
+  ov.querySelector(".rsAll").onclick = () => boxes().forEach((b) => { if (!b.disabled && !(items[b.dataset.i].id === "c.security")) b.checked = true; });
+  const out = ov.querySelector(".rsOut"), go = ov.querySelector(".rsGo");
+  go.onclick = async () => {
+    const sel = boxes().filter((b) => b.checked).map((b) => items[b.dataset.i]);
+    if (!sel.length) return ctx.toast("No has marcado nada");
+    if (!confirm(`Se van a escribir ${sel.length} apartado(s) en la radio y probablemente se reiniciará. ¿Seguir?`)) return;
+    go.disabled = true;
+    out.innerHTML = `<p>⏳ Enviando a la radio…</p>`;
+    try {
+      const writes = sel.flatMap((it) => [].concat(it.write()));
+      await adminBatch(ctx, writes, true);
+      ctx.addLog(`Copia restaurada: ${sel.map((it) => it.id).join(", ")}`);
+    } catch (e) { out.innerHTML = `<p class="whyhelp">❌ No se pudo enviar: ${esc(errText(e))}</p>`; go.disabled = false; return; }
+    out.innerHTML = `<p>✅ Enviado. ⏳ Esperando a que la radio vuelva y comprobando…</p>`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    await sleep(3000);
+    const t0 = Date.now();
+    while (!(ctx.state.device && ctx.state.status === 7) && Date.now() - t0 < 90000) await sleep(500);
+    const st = ctx.state;
+    if (!(st.device && st.status === 7)) { out.innerHTML = `<p class="whyhelp">✅ Enviado, pero la radio no ha vuelto a conectar para comprobarlo. Reconecta y revisa la configuración.</p>`; return; }
+    await sleep(1500);
+    for (const it of sel) {
+      if (it.kind === "c") { delete st.config[it.key]; st.device.getConfig(it.idx).catch(() => {}); }
+      if (it.kind === "m") { delete st.moduleConfig[it.key]; st.device.getModuleConfig(it.idx).catch(() => {}); }
+      if (it.id === "ch") for (const c of it.chs) { st.channelsRaw.delete(c.index); st.device.getChannel(c.index).catch(() => {}); }
+      await sleep(150);
+    }
+    const okOf = (it) => it.kind === "c" ? (st.config[it.key] ? same(st.config[it.key], it.val) : null)
+      : it.kind === "m" ? (st.moduleConfig[it.key] ? same(st.moduleConfig[it.key], it.val) : null)
+      : it.id === "ch" ? (it.chs.every((c) => st.channelsRaw.get(c.index)) ? it.chs.every((c) => (st.channelsRaw.get(c.index)?.settings?.name || "") === (c.settings?.name || "") && st.channelsRaw.get(c.index)?.role === c.role) : null)
+      : (st.myUser ? st.myUser.longName === data.usuario.longName && st.myUser.shortName === data.usuario.shortName : null);
+    let res = sel.map(okOf);
+    for (let k = 0; k < 40 && res.includes(null); k++) { await sleep(300); res = sel.map(okOf); }
+    const good = res.filter((r) => r === true).length;
+    out.innerHTML = `<p class="${good === sel.length ? "okbox" : "whyhelp"}">${good === sel.length ? "✅ Comprobado: la radio tiene todo lo restaurado." : `⚠️ Comprobado ${good} de ${sel.length}.`}</p>
+      <ul>${sel.map((it, i) => `<li>${res[i] === true ? "✅" : res[i] === null ? "❔ no contestó" : "⚠️ distinto"} ${it.label}</li>`).join("")}</ul>`;
+    ctx.addLog(`Restauración comprobada: ${good}/${sel.length}`);
+    renderConfig(ctx); ctx.renderAll?.();
+  };
 }
 
 function exportConfig(ctx) {

@@ -456,7 +456,9 @@
       <div class="adv">
         <h3>Mantenimiento</h3>
         <p class="btns">
-          <button id="mExport" class="small">💾 Copia de seguridad (JSON)</button>
+          <button id="mExport" class="small" title="Descarga un archivo con toda la configuración y los canales (con claves) de la radio">💾 Copia de seguridad (JSON)</button>
+          <button id="mRestore" class="small" title="Elige una copia JSON y vuelve a meter en la radio lo que marques (config, módulos, canales, nombre)">♻️ Restaurar copia</button>
+          <input type="file" id="mRestoreFile" accept=".json,application/json" hidden>
           <button id="mReboot" class="small">🔄 Reiniciar</button>
           <button id="mShutdown" class="small">⏻ Apagar</button>
           <button id="mResetNodes" class="small danger">🧹 Borrar lista de nodos</button>
