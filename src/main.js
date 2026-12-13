@@ -91,6 +91,9 @@ class Panel {
     this.q(".sendBtn").onclick = () => this.send();
     this.q(".statsAll").onclick = () => this.sendStats(null);
     this.setupEmoji();
+    // Android: al abrir el teclado la ventana se encoge; se baja al último mensaje.
+    this.q(".msgInput").addEventListener("focus", () => this.toBottom(1500));
+    window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
@@ -547,6 +550,13 @@ class Panel {
     return `<span class="relay nlink" data-num="${pick.num}" data-relay="${hx}">vía ${esc(pick.shortName || hexId(pick.num))}</span>`;
   }
 
+  // Lleva el chat al último mensaje y lo mantiene ahí unos segundos (el mensaje propio llega un poco después).
+  toBottom(ms = 4000) {
+    this.stickBottom = Date.now() + ms;
+    const box = this.q(".messages");
+    if (box) requestAnimationFrame(() => (box.scrollTop = box.scrollHeight));
+  }
+
   // Selector de emojis: inserta en el cursor. Recientes en localStorage mesh.emojiRecent.
   setupEmoji() {
     const pop = this.q(".emojiPop"), btn = this.q(".emojiBtn"), input = this.q(".msgInput");
@@ -577,6 +587,7 @@ class Panel {
   }
 
   async send() {
+    this.toBottom();
     const s = this.state;
     const input = this.q(".msgInput");
     const text = input.value.trim();
@@ -602,6 +613,7 @@ class Panel {
   // 📍 Envía la posición de MI radio solo a la conversación abierta (canal o privado).
   // Respeta la precisión del canal; si el canal la tiene a 0 (no compartir) pregunta antes.
   async sendMyPos() {
+    this.toBottom();
     const s = this.state;
     if (!this.ready()) return this.toast("Conecta una radio primero");
     const me = s.nodes.get(s.myNum) || {};
@@ -695,6 +707,7 @@ class Panel {
   }
 
   async sendStats(m, pong) {
+    this.toBottom();
     const s = this.state;
     if (!this.ready()) return this.toast("Conecta una radio primero");
     const [type, val] = s.current.split(":");
@@ -905,7 +918,7 @@ class Panel {
       }
       box.append(div);
     }
-    if (atBottom || list.length < 3) box.scrollTop = box.scrollHeight;
+    if (atBottom || list.length < 3 || Date.now() < (this.stickBottom || 0)) box.scrollTop = box.scrollHeight;
     {
       const [t, v] = s.current.split(":");
       const me = s.myNum ? this.nodeName(s.myNum) : "mi radio";
