@@ -457,8 +457,9 @@
         <h3>Mantenimiento</h3>
         <p class="btns">
           <button id="mExport" class="small" title="Descarga un archivo con toda la configuración y los canales (con claves) de la radio">💾 Copia de seguridad (JSON)</button>
-          <button id="mRestore" class="small" title="Elige una copia JSON y vuelve a meter en la radio lo que marques (config, módulos, canales, nombre)">♻️ Restaurar copia</button>
-          <input type="file" id="mRestoreFile" accept=".json,application/json" hidden>
+          <button id="mExportCfg" class="small" title="Descarga la configuración completa en el formato de la app oficial de Meshtastic (Configuración de radio › Importar configuración)">📤 Copia para app oficial (.cfg)</button>
+          <button id="mRestore" class="small" title="Elige una copia (.json de esta app o .cfg de la app oficial) y vuelve a meter en la radio lo que marques">♻️ Restaurar copia (.json o .cfg)</button>
+          <input type="file" id="mRestoreFile" hidden>
           <button id="mReboot" class="small">🔄 Reiniciar</button>
           <button id="mShutdown" class="small">⏻ Apagar</button>
           <button id="mResetNodes" class="small danger">🧹 Borrar lista de nodos</button>

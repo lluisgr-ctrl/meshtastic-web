@@ -10,6 +10,7 @@ import { attachHelp } from "./help.js";
 import { renderButtonWizard } from "./buttonwiz.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
+import { parseMeshUrl } from "./qrchannels.js";
 
 const P = Protobuf;
 const CONFIG_SECTIONS = { device: "Dispositivo", position: "Posición", power: "Energía", network: "Red (WiFi/Ethernet)", display: "Pantalla", lora: "LoRa", bluetooth: "Bluetooth", security: "Seguridad" };
@@ -447,15 +448,18 @@ export function bindMaintenance(ctx) {
   ctx.q("#mShutdown").onclick = need(() => confirm("¿Apagar la radio? Tendrás que encenderla a mano.") && run(ctx, () => s().device.shutdown(2), "Apagado enviado"));
   ctx.q("#mResetNodes").onclick = need(() => confirm("¿Borrar la lista de nodos guardada en la radio?") && run(ctx, () => s().device.resetNodes(), "Lista de nodos borrada"));
   ctx.q("#mFactory").onclick = need(() => confirm("¿Restablecer TODA la configuración de fábrica? Se perderán canales y claves.") && confirm("¿Seguro? No se puede deshacer.") && run(ctx, () => s().device.factoryResetConfig(), "Restablecimiento enviado"));
-  ctx.q("#mExport").onclick = need(() => exportConfig(ctx));
+  ctx.q("#mExport").onclick = need(() => exportConfig(ctx, "json"));
+  ctx.q("#mExportCfg").onclick = need(() => exportConfig(ctx, "cfg"));
   const fi = ctx.q("#mRestoreFile");
   ctx.q("#mRestore").onclick = need(() => { fi.value = ""; fi.click(); });
   fi.onchange = async () => {
     const f = fi.files?.[0];
     if (!f) return;
-    let data;
-    try { data = JSON.parse(await f.text()); } catch { return ctx.toast("Ese archivo no es una copia JSON válida"); }
-    if (!data || (!data.config && !data.modulos && !data.canales)) return ctx.toast("Ese archivo no parece una copia de seguridad de esta app");
+    let data = null;
+    const buf = new Uint8Array(await f.arrayBuffer());
+    try { data = JSON.parse(new TextDecoder().decode(buf)); } catch {}
+    if (!data) { try { data = profileToData(buf); } catch { return ctx.toast("Ese archivo no es una copia válida (ni .json de esta app ni .cfg de la app oficial)"); } }
+    if (!data || (!data.config && !data.modulos && !data.canales)) return ctx.toast("Ese archivo no parece una copia de seguridad");
     openRestore(ctx, data, f.name);
   };
 }
@@ -484,15 +488,16 @@ function fromSer(desc, o) {
 function openRestore(ctx, data, fname) {
   const s = ctx.state, esc = ctx.esc;
   const cfgF = P.Config.ConfigSchema.oneofs[0].fields, modF = P.ModuleConfig.ModuleConfigSchema.oneofs[0].fields;
-  const other = data.nodo && data.nodo !== ctx.hexId(s.myNum);
+  const filePub = data.config?.security?.publicKey?.base64, curPub = s.config.security?.publicKey?.length ? b64(s.config.security.publicKey) : "";
+  const other = !!((data.nodo && data.nodo !== ctx.hexId(s.myNum)) || (filePub && curPub && filePub !== curPub));
   const items = [];
   // Usuario (nombres)
-  if (data.usuario?.longName) {
+  if (data.usuario?.longName || data.usuario?.shortName) {
     const cur = s.myUser || {};
     const diff = cur.longName !== data.usuario.longName || cur.shortName !== data.usuario.shortName;
     items.push({ id: "owner", label: `👤 Nombre: ${esc(data.usuario.shortName || "")} · ${esc(data.usuario.longName)}`, diff, def: diff && !other,
       note: other ? "La copia es de otra radio: si lo marcas, esta radio tendrá el mismo nombre." : "",
-      write: () => { const nu = s.myUser ? clone(P.Mesh.UserSchema, s.myUser) : create(P.Mesh.UserSchema); Object.assign(nu, { longName: data.usuario.longName, shortName: data.usuario.shortName, isLicensed: !!data.usuario.isLicensed }); return () => s.device.setOwner(nu); } });
+      write: () => { const nu = s.myUser ? clone(P.Mesh.UserSchema, s.myUser) : create(P.Mesh.UserSchema); Object.assign(nu, { longName: data.usuario.longName, shortName: data.usuario.shortName, isLicensed: data.formato === "cfg" ? !!s.myUser?.isLicensed : !!data.usuario.isLicensed }); return () => s.device.setOwner(nu); } });
   }
   for (const [k, v] of Object.entries(data.config || {})) {
     const f = cfgF.find((x) => x.localName === k);
@@ -518,7 +523,8 @@ function openRestore(ctx, data, fname) {
   }
   const chs = (data.canales || []).filter((c) => c && Number.isInteger(c.index) && c.index >= 0 && c.index < 8);
   if (chs.length) {
-    const changed = chs.filter((c) => !same(s.channelsRaw.get(c.index), c));
+    const key = (c) => JSON.stringify(c ? [c.role ?? 0, ...(c.role ? [c.settings?.name || "", c.settings?.psk?.base64 ?? (c.settings?.psk ? b64(c.settings.psk) : ""), !!c.settings?.uplinkEnabled, !!c.settings?.downlinkEnabled, c.settings?.moduleSettings?.positionPrecision ?? 0] : [])] : [0]);
+    const changed = chs.filter((c) => key(serCfg(s.channelsRaw.get(c.index))) !== key(c));
     const names = chs.filter((c) => c.role !== 0).map((c) => esc(c.settings?.name || (c.index === 0 ? "por defecto" : "Canal " + c.index))).join(", ");
     items.push({ id: "ch", label: `📻 Canales (${chs.filter((c) => c.role !== 0).length}): ${names}`, diff: changed.length > 0, def: changed.length > 0, chs: changed,
       note: changed.length ? `${changed.length} canal(es) distintos de los que tiene ahora la radio. Los canales que la radio tenga y la copia no, se quedan como están.` : "",
@@ -530,8 +536,8 @@ function openRestore(ctx, data, fname) {
   const when = data.exportado ? new Date(data.exportado).toLocaleString() : "?";
   ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button>
     <h3>♻️ Restaurar copia de seguridad</h3>
-    <p class="mut">${esc(fname)} · copia de <b>${esc(data.usuario?.shortName || data.nodo || "?")}</b> (${esc(data.nodo || "?")}) del ${esc(when)}${data.firmware ? " · fw " + esc(data.firmware) : ""}</p>
-    ${other ? `<p class="whyhelp">⚠️ Esta copia es de <b>otra radio</b> (${esc(data.nodo)}). Se puede usar para clonar la configuración, pero no se marcan el nombre, la posición fija ni la seguridad (clave privada).</p>` : ""}
+    <p class="mut">${esc(fname)} · ${data.formato === "cfg" ? "archivo de la <b>app oficial</b>" : "copia"} de <b>${esc(data.usuario?.shortName || data.usuario?.longName || data.nodo || "?")}</b>${data.nodo ? ` (${esc(data.nodo)})` : ""}${data.exportado ? " del " + esc(when) : ""}${data.firmware ? " · fw " + esc(data.firmware) : ""}</p>
+    ${other ? `<p class="whyhelp">⚠️ Esta copia es de <b>otra radio</b>${data.nodo ? ` (${esc(data.nodo)})` : ""}. Se puede usar para clonar la configuración, pero no se marcan el nombre, la posición fija ni la seguridad (clave privada).</p>` : ""}
     <p>Marca lo que quieres volver a meter en <b>${esc(ctx.nodeName(s.myNum))}</b>. Lo que ya es igual no se toca.</p>
     <div class="rsList">${items.map((it, i) => (it.diff ? `<label class="frow check rsItem"><span>${it.label} <b class="q y">cambia</b>${it.note ? `<br><small class="mut">${it.note}</small>` : ""}</span><input type="checkbox" data-i="${i}" ${it.def ? "checked" : ""}></label>` : "")).join("") || '<p class="okbox">✅ La radio ya tiene exactamente lo mismo que la copia: no hay nada que restaurar.</p>'}</div>
     ${items.some((it) => !it.diff) ? `<details class="mut"><summary>${items.filter((it) => !it.diff).length} apartados ya son iguales (no se tocan)</summary>${items.filter((it) => !it.diff).map((it) => it.label).join(" · ")}</details>` : ""}
@@ -600,24 +606,78 @@ function adminAsk(ctx, reqCase, respCase, ms = 6000) {
 }
 const adminSet = (ctx, c, value) => () => ctx.state.device.sendPacket(toBinary(P.Admin.AdminMessageSchema, create(P.Admin.AdminMessageSchema, { payloadVariant: { case: c, value } })), 6, "self");
 
-async function exportConfig(ctx) {
+// Nombre de archivo con el nombre de la radio (largo, o corto si no hay), como hace la app oficial.
+function backupName(ctx, suffix) {
+  const s = ctx.state, u = s.myUser || s.nodes.get(s.myNum) || {};
+  const clean = (t) => String(t || "").normalize("NFC").replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+  const name = clean(u.longName) || clean(u.shortName) || "nodo";
+  const d = new Date(), date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  return `Meshtastic_${name}_${date}_${suffix}`;
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+async function exportConfig(ctx, fmt = "json") {
   const s = ctx.state;
   ctx.toast("Preparando la copia: leyendo mensajes predefinidos y tono…");
   const [canned, tono] = [await adminAsk(ctx, "getCannedMessageModuleMessagesRequest", "getCannedMessageModuleMessagesResponse"), await adminAsk(ctx, "getRingtoneRequest", "getRingtoneResponse")];
   const me = s.nodes.get(s.myNum) || {};
   const fixed = s.config.position?.fixedPosition && me.lat != null ? { lat: me.lat, lon: me.lon, alt: me.alt ?? 0 } : null;
   const sec = s.config.security || {};
-  const data = { exportado: new Date().toISOString(), nodo: ctx.hexId(s.myNum), usuario: serCfg(s.myUser), firmware: s.firmware,
-    config: serCfg(s.config), modulos: serCfg(s.moduleConfig), canales: serCfg([...s.channelsRaw.values()]), enlaceCanales: channelUrl(ctx),
-    mensajesPredefinidos: canned ?? null, tono: tono ?? null, posicionFija: fixed };
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-  a.download = `meshtastic-${ctx.hexId(s.myNum).slice(1)}-config.json`;
-  a.click();
+  let name;
+  if (fmt === "cfg") {
+    // Mismo formato que Configuración de radio › Exportar configuración de la app oficial (DeviceProfile en binario).
+    const lc = create(P.LocalOnly.LocalConfigSchema), lmc = create(P.LocalOnly.LocalModuleConfigSchema);
+    for (const f of P.LocalOnly.LocalConfigSchema.fields) if (f.message && s.config[f.localName]) lc[f.localName] = s.config[f.localName];
+    for (const f of P.LocalOnly.LocalModuleConfigSchema.fields) if (f.message && s.moduleConfig[f.localName]) lmc[f.localName] = s.moduleConfig[f.localName];
+    const init = { channelUrl: channelUrl(ctx), config: lc, moduleConfig: lmc };
+    if (s.myUser?.longName) init.longName = s.myUser.longName;
+    if (s.myUser?.shortName) init.shortName = s.myUser.shortName;
+    if (s.myUser) { init.isLicensed = !!s.myUser.isLicensed; if (s.myUser.isUnmessagable !== undefined) init.isUnmessagable = !!s.myUser.isUnmessagable; }
+    if (fixed) init.fixedPosition = create(P.Mesh.PositionSchema, { latitudeI: Math.round(fixed.lat * 1e7), longitudeI: Math.round(fixed.lon * 1e7), altitude: Math.round(fixed.alt || 0) });
+    if (typeof tono === "string") init.ringtone = tono;
+    if (typeof canned === "string") init.cannedMessages = canned;
+    const prof = create(P.ClientOnly.DeviceProfileSchema, init);
+    name = backupName(ctx, "nodeConfig.cfg");
+    download(new Blob([toBinary(P.ClientOnly.DeviceProfileSchema, prof)], { type: "application/octet-stream" }), name);
+  } else {
+    const data = { exportado: new Date().toISOString(), nodo: ctx.hexId(s.myNum), usuario: serCfg(s.myUser), firmware: s.firmware,
+      config: serCfg(s.config), modulos: serCfg(s.moduleConfig), canales: serCfg([...s.channelsRaw.values()]), enlaceCanales: channelUrl(ctx),
+      mensajesPredefinidos: canned ?? null, tono: tono ?? null, posicionFija: fixed };
+    name = backupName(ctx, "copia.json");
+    download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), name);
+  }
   const priv = sec.privateKey?.length === 32;
   const falta = [!priv && "clave privada", canned === undefined && "mensajes predefinidos", tono === undefined && "tono"].filter(Boolean);
-  ctx.toast(falta.length ? `Copia descargada, pero la radio no dio: ${falta.join(", ")}` : "Copia COMPLETA descargada (con clave privada y claves de canales: guárdala en un sitio seguro)");
-  ctx.addLog(`Copia de seguridad: config ${Object.keys(s.config).length}, módulos ${Object.keys(s.moduleConfig).length}, canales ${s.channelsRaw.size}, clave privada ${priv ? "sí" : "NO"}, predefinidos ${canned === undefined ? "?" : "sí"}, tono ${tono === undefined ? "?" : "sí"}`);
+  ctx.toast(falta.length ? `Copia descargada (${name}), pero la radio no dio: ${falta.join(", ")}` : `Copia COMPLETA descargada: ${name} (con claves: guárdala en un sitio seguro)`);
+  ctx.addLog(`Copia de seguridad ${fmt.toUpperCase()} ${name}: config ${Object.keys(s.config).length}, módulos ${Object.keys(s.moduleConfig).length}, canales ${s.channelsRaw.size}, clave privada ${priv ? "sí" : "NO"}, predefinidos ${canned === undefined ? "?" : "sí"}, tono ${tono === undefined ? "?" : "sí"}`);
+}
+
+// Convierte un .cfg de la app oficial (DeviceProfile) al mismo formato que nuestra copia JSON.
+function profileToData(bytes) {
+  const pr = fromBinary(P.ClientOnly.DeviceProfileSchema, bytes);
+  if (!pr.config && !pr.moduleConfig && !pr.channelUrl && !pr.longName) throw new Error("vacío");
+  const config = {}, modulos = {};
+  if (pr.config) for (const f of P.LocalOnly.LocalConfigSchema.fields) if (f.message && pr.config[f.localName]) config[f.localName] = serCfg(pr.config[f.localName]);
+  if (pr.moduleConfig) for (const f of P.LocalOnly.LocalModuleConfigSchema.fields) if (f.message && pr.moduleConfig[f.localName]) modulos[f.localName] = serCfg(pr.moduleConfig[f.localName]);
+  let canales = [];
+  if (pr.channelUrl) {
+    const { set } = parseMeshUrl(pr.channelUrl);
+    if (!config.lora && set.loraConfig) config.lora = serCfg(set.loraConfig);
+    canales = Array.from({ length: 8 }, (_, i) => serCfg(create(P.Channel.ChannelSchema, i < set.settings.length ? { index: i, role: i === 0 ? 1 : 2, settings: set.settings[i] } : { index: i, role: 0 })));
+  }
+  const fp = pr.fixedPosition;
+  return {
+    formato: "cfg", usuario: pr.longName || pr.shortName ? { longName: pr.longName || "", shortName: pr.shortName || "" } : null,
+    config, modulos, canales, enlaceCanales: pr.channelUrl || null,
+    mensajesPredefinidos: pr.cannedMessages ?? null, tono: pr.ringtone ?? null,
+    posicionFija: fp && (fp.latitudeI || fp.longitudeI) ? { lat: fp.latitudeI / 1e7, lon: fp.longitudeI / 1e7, alt: fp.altitude || 0 } : null,
+  };
 }
 
 export { humanize };
