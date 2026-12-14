@@ -18,6 +18,7 @@ export class DemoTransport {
     this._closed = false;
     this.n = ++demoCount;
     this.pubKey = crypto.getRandomValues(new Uint8Array(32));
+    this.privKey = crypto.getRandomValues(new Uint8Array(32));
     this.myNum = 0x1a2b3c40 + this.n;
     this.fromDevice = new ReadableStream({
       start: (c) => {
@@ -80,7 +81,7 @@ export class DemoTransport {
     }
     this._emit({ payloadVariant: { case: "metadata", value: { firmwareVersion: "2.6.11.demo", hwModel: 43 } } });
     for (const f of Protobuf.Config.ConfigSchema.oneofs[0].fields) {
-      const value = f.localName === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : f.localName === "device" ? { nodeInfoBroadcastSecs: 10800 } : f.localName === "security" ? { publicKey: this.pubKey } : {};
+      const value = f.localName === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : f.localName === "device" ? { nodeInfoBroadcastSecs: 10800 } : f.localName === "security" ? { publicKey: this.pubKey, privateKey: this.privKey } : {};
       this._emit({ payloadVariant: { case: "config", value: { payloadVariant: { case: f.localName, value: create(f.message, value) } } } });
     }
     for (const f of Protobuf.ModuleConfig.ModuleConfigSchema.oneofs[0].fields) {
@@ -156,6 +157,11 @@ export class DemoTransport {
       const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getModuleConfigResponse", value: mc } }));
       return this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
     }
+    const answer = (c, value) => { const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: c, value } })); this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } }); };
+    if (req.payloadVariant.case === "setCannedMessageModuleMessages") { this._canned = req.payloadVariant.value; return; }
+    if (req.payloadVariant.case === "setRingtoneMessage") { this._ring = req.payloadVariant.value; return; }
+    if (req.payloadVariant.case === "getCannedMessageModuleMessagesRequest") return answer("getCannedMessageModuleMessagesResponse", this._canned ?? "Hola|Voy|OK|Llego tarde");
+    if (req.payloadVariant.case === "getRingtoneRequest") return answer("getRingtoneResponse", this._ring ?? "24:d=32,o=5,b=565:f6,p,f6");
     if (req.payloadVariant.case === "setConfig") { (this._cfgs ||= {})[req.payloadVariant.value.payloadVariant.case] = req.payloadVariant.value; return; }
     if (req.payloadVariant.case === "getConfigRequest") {
       const k = Protobuf.Config.ConfigSchema.oneofs[0].fields[req.payloadVariant.value]?.localName;

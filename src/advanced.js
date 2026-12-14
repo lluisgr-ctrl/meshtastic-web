@@ -3,7 +3,7 @@ import { HW_MODELS } from "./hwmodels.js";
 // paquetes y mantenimiento.
 import L from "leaflet";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
-import { create, clone, toBinary } from "@bufbuild/protobuf";
+import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
 import { attachHelp } from "./help.js";
@@ -498,8 +498,8 @@ function openRestore(ctx, data, fname) {
     const f = cfgF.find((x) => x.localName === k);
     if (!f || k === "sessionkey" || !v) continue;
     const diff = !same(s.config[k], v), sec = k === "security";
-    items.push({ id: "c." + k, kind: "c", key: k, idx: cfgF.indexOf(f), val: v, label: "⚙️ " + (CONFIG_SECTIONS[k] || humanize(k)), diff, def: diff && !sec,
-      note: sec ? "Incluye las claves privadas: solo márcalo si restauras la MISMA radio (si no, tendrías dos radios con la misma identidad)." : k === "bluetooth" && diff ? "Cambia el Bluetooth (PIN/modo): puede que tengas que volver a emparejar." : k === "lora" && diff ? "Cambia la radio LoRa (región/frecuencia): si no coincide con tu grupo, dejarás de oírlos." : "",
+    items.push({ id: "c." + k, kind: "c", key: k, idx: cfgF.indexOf(f), val: v, label: "⚙️ " + (CONFIG_SECTIONS[k] || humanize(k)), diff, def: diff && !(sec && other),
+      note: sec ? (other ? "Incluye la clave privada de OTRA radio: si la marcas, las dos radios tendrán la misma identidad (no recomendable)." : "Incluye la clave privada y las claves de administración de esta radio.") : k === "bluetooth" && diff ? "Cambia el Bluetooth (PIN/modo): puede que tengas que volver a emparejar." : k === "lora" && diff ? "Cambia la radio LoRa (región/frecuencia): si no coincide con tu grupo, dejarás de oírlos." : "",
       write: () => { const msg = fromSer(f.message, v); return () => s.device.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
   }
   for (const [k, v] of Object.entries(data.modulos || {})) {
@@ -508,6 +508,13 @@ function openRestore(ctx, data, fname) {
     const diff = !same(s.moduleConfig[k], v);
     items.push({ id: "m." + k, kind: "m", key: k, idx: modF.indexOf(f), val: v, label: "🧩 " + (MODULE_SECTIONS[k] || humanize(k)), diff, def: diff,
       write: () => { const msg = fromSer(f.message, v); return () => s.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
+  }
+  if (typeof data.mensajesPredefinidos === "string") items.push({ id: "canned", label: "💬 Textos de mensajes predefinidos", diff: true, def: true, note: "No se puede comparar sin preguntar a la radio: se vuelve a escribir.", write: () => adminSet(ctx, "setCannedMessageModuleMessages", data.mensajesPredefinidos) });
+  if (typeof data.tono === "string" && data.tono) items.push({ id: "tono", label: "🎵 Tono de aviso", diff: true, def: true, note: "Se vuelve a escribir.", write: () => adminSet(ctx, "setRingtoneMessage", data.tono) });
+  if (data.posicionFija?.lat != null) {
+    const me = s.nodes.get(s.myNum) || {}, pf = data.posicionFija;
+    const diff = !(s.config.position?.fixedPosition && Math.abs((me.lat ?? 0) - pf.lat) < 1e-5 && Math.abs((me.lon ?? 0) - pf.lon) < 1e-5);
+    items.push({ id: "fixed", label: `📌 Posición fija ${pf.lat.toFixed(5)}, ${pf.lon.toFixed(5)}`, diff, def: diff && !other, write: () => () => s.device.setFixedPosition(pf.lat, pf.lon) });
   }
   const chs = (data.canales || []).filter((c) => c && Number.isInteger(c.index) && c.index >= 0 && c.index < 8);
   if (chs.length) {
@@ -524,7 +531,7 @@ function openRestore(ctx, data, fname) {
   ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button>
     <h3>♻️ Restaurar copia de seguridad</h3>
     <p class="mut">${esc(fname)} · copia de <b>${esc(data.usuario?.shortName || data.nodo || "?")}</b> (${esc(data.nodo || "?")}) del ${esc(when)}${data.firmware ? " · fw " + esc(data.firmware) : ""}</p>
-    ${other ? `<p class="whyhelp">⚠️ Esta copia es de <b>otra radio</b> (${esc(data.nodo)}). Se puede usar para clonar la configuración, pero no se marcan el nombre ni la seguridad.</p>` : ""}
+    ${other ? `<p class="whyhelp">⚠️ Esta copia es de <b>otra radio</b> (${esc(data.nodo)}). Se puede usar para clonar la configuración, pero no se marcan el nombre, la posición fija ni la seguridad (clave privada).</p>` : ""}
     <p>Marca lo que quieres volver a meter en <b>${esc(ctx.nodeName(s.myNum))}</b>. Lo que ya es igual no se toca.</p>
     <div class="rsList">${items.map((it, i) => (it.diff ? `<label class="frow check rsItem"><span>${it.label} <b class="q y">cambia</b>${it.note ? `<br><small class="mut">${it.note}</small>` : ""}</span><input type="checkbox" data-i="${i}" ${it.def ? "checked" : ""}></label>` : "")).join("") || '<p class="okbox">✅ La radio ya tiene exactamente lo mismo que la copia: no hay nada que restaurar.</p>'}</div>
     ${items.some((it) => !it.diff) ? `<details class="mut"><summary>${items.filter((it) => !it.diff).length} apartados ya son iguales (no se tocan)</summary>${items.filter((it) => !it.diff).map((it) => it.label).join(" · ")}</details>` : ""}
@@ -533,7 +540,7 @@ function openRestore(ctx, data, fname) {
   document.body.append(ov);
   ov.querySelector(".bwClose").onclick = () => ov.remove();
   const boxes = () => [...ov.querySelectorAll("input[data-i]")];
-  ov.querySelector(".rsAll").onclick = () => boxes().forEach((b) => { if (!b.disabled && !(items[b.dataset.i].id === "c.security")) b.checked = true; });
+  ov.querySelector(".rsAll").onclick = () => boxes().forEach((b) => { if (!b.disabled && !(other && items[b.dataset.i].id === "c.security")) b.checked = true; });
   const out = ov.querySelector(".rsOut"), go = ov.querySelector(".rsGo");
   go.onclick = async () => {
     const sel = boxes().filter((b) => b.checked).map((b) => items[b.dataset.i]);
@@ -563,6 +570,7 @@ function openRestore(ctx, data, fname) {
     const okOf = (it) => it.kind === "c" ? (st.config[it.key] ? same(st.config[it.key], it.val) : null)
       : it.kind === "m" ? (st.moduleConfig[it.key] ? same(st.moduleConfig[it.key], it.val) : null)
       : it.id === "ch" ? (it.chs.every((c) => st.channelsRaw.get(c.index)) ? it.chs.every((c) => (st.channelsRaw.get(c.index)?.settings?.name || "") === (c.settings?.name || "") && st.channelsRaw.get(c.index)?.role === c.role) : null)
+      : ["canned", "tono", "fixed"].includes(it.id) ? true
       : (st.myUser ? st.myUser.longName === data.usuario.longName && st.myUser.shortName === data.usuario.shortName : null);
     let res = sel.map(okOf);
     for (let k = 0; k < 40 && res.includes(null); k++) { await sleep(300); res = sel.map(okOf); }
@@ -574,15 +582,42 @@ function openRestore(ctx, data, fname) {
   };
 }
 
-function exportConfig(ctx) {
+// Pide algo a la propia radio por admin y espera la respuesta (core no expone getRingtone ni el texto de mensajes predefinidos).
+function adminAsk(ctx, reqCase, respCase, ms = 6000) {
+  const s = ctx.state, d = s.device;
+  return new Promise((res) => {
+    let off = null;
+    const done = (v) => { clearTimeout(t); try { off?.(); } catch {} res(v); };
+    const t = setTimeout(() => done(undefined), ms);
+    off = d.events.onMeshPacket.subscribe((p) => {
+      const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
+      if (!dec || dec.portnum !== 6 || (p.from !== s.myNum && p.from !== 0)) return;
+      try { const a = fromBinary(P.Admin.AdminMessageSchema, dec.payload); if (a.payloadVariant.case === respCase) done(a.payloadVariant.value); } catch {}
+    });
+    const req = create(P.Admin.AdminMessageSchema, { payloadVariant: { case: reqCase, value: true } });
+    d.sendPacket(toBinary(P.Admin.AdminMessageSchema, req), 6, "self").catch(() => {});
+  });
+}
+const adminSet = (ctx, c, value) => () => ctx.state.device.sendPacket(toBinary(P.Admin.AdminMessageSchema, create(P.Admin.AdminMessageSchema, { payloadVariant: { case: c, value } })), 6, "self");
+
+async function exportConfig(ctx) {
   const s = ctx.state;
-  const ser = (v) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x instanceof Uint8Array ? { base64: b64(x) } : x)));
-  const data = { exportado: new Date().toISOString(), nodo: ctx.hexId(s.myNum), usuario: ser(s.myUser), firmware: s.firmware, config: ser(s.config), modulos: ser(s.moduleConfig), canales: ser([...s.channelsRaw.values()]), enlaceCanales: channelUrl(ctx) };
+  ctx.toast("Preparando la copia: leyendo mensajes predefinidos y tono…");
+  const [canned, tono] = [await adminAsk(ctx, "getCannedMessageModuleMessagesRequest", "getCannedMessageModuleMessagesResponse"), await adminAsk(ctx, "getRingtoneRequest", "getRingtoneResponse")];
+  const me = s.nodes.get(s.myNum) || {};
+  const fixed = s.config.position?.fixedPosition && me.lat != null ? { lat: me.lat, lon: me.lon, alt: me.alt ?? 0 } : null;
+  const sec = s.config.security || {};
+  const data = { exportado: new Date().toISOString(), nodo: ctx.hexId(s.myNum), usuario: serCfg(s.myUser), firmware: s.firmware,
+    config: serCfg(s.config), modulos: serCfg(s.moduleConfig), canales: serCfg([...s.channelsRaw.values()]), enlaceCanales: channelUrl(ctx),
+    mensajesPredefinidos: canned ?? null, tono: tono ?? null, posicionFija: fixed };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   a.download = `meshtastic-${ctx.hexId(s.myNum).slice(1)}-config.json`;
   a.click();
-  ctx.toast("Copia de seguridad descargada (incluye claves: guárdala en un sitio seguro)");
+  const priv = sec.privateKey?.length === 32;
+  const falta = [!priv && "clave privada", canned === undefined && "mensajes predefinidos", tono === undefined && "tono"].filter(Boolean);
+  ctx.toast(falta.length ? `Copia descargada, pero la radio no dio: ${falta.join(", ")}` : "Copia COMPLETA descargada (con clave privada y claves de canales: guárdala en un sitio seguro)");
+  ctx.addLog(`Copia de seguridad: config ${Object.keys(s.config).length}, módulos ${Object.keys(s.moduleConfig).length}, canales ${s.channelsRaw.size}, clave privada ${priv ? "sí" : "NO"}, predefinidos ${canned === undefined ? "?" : "sí"}, tono ${tono === undefined ? "?" : "sí"}`);
 }
 
 export { humanize };
