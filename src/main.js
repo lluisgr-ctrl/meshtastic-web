@@ -81,7 +81,7 @@ class Panel {
     };
     this.q(".btnClose").onclick = () => closePanel(this);
     this.qa(".tabs button").forEach((b) => (b.onclick = () => { this.state.focusNum = null; this.setTab(b.dataset.tab); }));
-    this.q(".messages").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.showNode(Number(t.dataset.num)); });
+    this.q(".messages").addEventListener("click", (e) => { const r = e.target.closest(".relay[data-from]"); if (r) { nodePreview(null); return this.routePop(r); } const t = e.target.closest(".nlink"); if (t) this.showNode(Number(t.dataset.num)); });
     if (matchMedia("(hover: hover)").matches) {
       const box = this.q(".messages");
       box.addEventListener("mouseover", (e) => { const t = e.target.closest(".nlink"); if (t) nodePreview(this, t); });
@@ -544,10 +544,49 @@ class Panel {
   }
   relayHtml(m) {
     if (!m.hops || m.mqtt || m.hopsApprox) return "";
-    if (!m.relay) return `<span class="relay" title="La radio no dijo quién lo repitió (el repetidor tiene firmware anterior a 2.6, o el mensaje es de antes de esta versión de la app)">vía ?</span>`;
+    const d = `data-from="${m.from}" data-hops="${m.hops}"`;
+    if (!m.relay) return `<span class="relay" ${d} title="La radio no dijo quién lo repitió (repetidor con firmware anterior a 2.6). Pulsa para ver la ruta completa">vía ?</span>`;
     const pick = this.relayPick(m.relay), hx = m.relay.toString(16).padStart(2, "0");
-    if (!pick) return `<span class="relay" title="Última radio que lo repitió: su ID termina en ${hx}, pero no sé cuál es (ninguna o varias de mis radios conocidas encajan)">vía ?${hx}</span>`;
-    return `<span class="relay nlink" data-num="${pick.num}" data-relay="${hx}">vía ${esc(pick.shortName || hexId(pick.num))}</span>`;
+    if (!pick) return `<span class="relay" ${d} data-relay="${hx}" title="Última radio que lo repitió: su ID termina en ${hx}, pero no sé cuál es. Pulsa para ver la ruta completa">vía ?${hx}</span>`;
+    return `<span class="relay nlink" ${d} data-num="${pick.num}" data-relay="${hx}">vía ${esc(pick.shortName || hexId(pick.num))}</span>`;
+  }
+
+  // 🧭 Al tocar «vía»: el mensaje solo dice el último repetidor; la ruta completa se pide con un traceroute
+  // al remitente y se enseña aquí mismo (ida y vuelta) en cuanto llega.
+  routePop(el) {
+    document.querySelector(".routepop")?.remove();
+    const s = this.state, from = Number(el.dataset.from), hops = Number(el.dataset.hops);
+    const n = this.getNode(from), relayNum = el.dataset.num ? Number(el.dataset.num) : null;
+    const pop = document.createElement("div");
+    pop.className = "routepop";
+    document.body.append(pop);
+    const opened = Date.now();
+    const draw = () => {
+      if (!pop.isConnected) return clearInterval(timer);
+      const tr = n.trace, nm = (x) => esc(this.nodeName(x));
+      let res;
+      if (tr?.pending) res = `<div class="rp-st">⏳ Buscando la ruta… (puede tardar hasta 2 minutos)</div>`;
+      else if (tr?.ok) res = `<div class="rp-st">${tr.t < opened ? `Última ruta conocida (${ago(tr.t)}):` : "✅ Ruta de ahora:"}</div><div class="rp-route"><b>Ida:</b> ${esc(tr.route)}</div>${tr.back ? `<div class="rp-route"><b>Vuelta:</b> ${esc(tr.back)}</div>` : ""}`;
+      else if (tr) res = `<div class="rp-st">❌ Sin respuesta${tr.why ? " (" + esc(tr.why) + ")" : ""}${tr.t ? " · " + ago(tr.t) : ""}</div>`;
+      else res = "";
+      pop.innerHTML = `<div class="rp-head"><b>🧭 Ruta del mensaje</b><button class="tiny rp-x" title="Cerrar">✕</button></div>
+        <div>De <b>${nm(from)}</b> a ti en <b>${hopsTxt(hops)}</b>.</div>
+        <div class="mut">Último repetidor: ${relayNum != null ? `<b>${nm(relayNum)}</b>${el.dataset.relay ? " (probable, su ID termina en " + esc(el.dataset.relay) + ")" : ""}` : el.dataset.relay ? "ID terminado en " + esc(el.dataset.relay) + " (no sé cuál es)" : "desconocido"}. El mensaje no guarda los repetidores anteriores.</div>
+        ${res}
+        <div class="btns"><button class="small primary rp-go" ${tr?.pending ? "disabled" : ""}>🧭 ${tr && !tr.pending ? "Volver a buscar" : "Ver ruta completa"}</button>${relayNum != null ? ` <button class="small rp-relay">Ficha del repetidor</button>` : ""} <button class="small rp-node">Ficha de ${nm(from)}</button></div>
+        <div class="mut rp-note">Es un traceroute de ahora: puede no ser el camino exacto que siguió este mensaje.</div>`;
+      pop.querySelector(".rp-x").onclick = () => pop.remove();
+      pop.querySelector(".rp-go").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.probe(n, "trace"); draw(); };
+      pop.querySelector(".rp-node").onclick = () => { pop.remove(); this.showNode(from); };
+      pop.querySelector(".rp-relay")?.addEventListener("click", () => { pop.remove(); this.showNode(relayNum); });
+      const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+      pop.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left)) + "px";
+      pop.style.top = Math.max(6, r.bottom + h + 8 > innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+    };
+    let last = "";
+    const timer = setInterval(() => { const k = JSON.stringify(n.trace || null); if (k !== last) { last = k; draw(); } }, 500);
+    draw();
+    setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!pop.isConnected) return document.removeEventListener("pointerdown", off, true); if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
   }
 
   // Lleva el chat al último mensaje y lo mantiene ahí unos segundos (el mensaje propio llega un poco después).
