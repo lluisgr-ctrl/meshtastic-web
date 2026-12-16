@@ -768,8 +768,11 @@ class Panel {
     this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
     this.q(".btnClose").hidden = app.panels.length < 2;
     this.renderSelfStats();
-    const n = [...s.nodes.keys()].filter((k) => k !== s.myNum).length;
-    this.q(".nodeCount").textContent = n ? `(${n})` : "";
+    // Activos (oídos en las últimas 2 h) / totales, igual que en la barra de estado; en los tres modos.
+    const others = [...s.nodes.values()].filter((x) => x.num !== s.myNum);
+    const act = others.filter((x) => x.lastHeard && Date.now() - x.lastHeard < 2 * 3600e3).length;
+    this.q(".nodeCount").textContent = others.length ? `(${act}/${others.length})` : "";
+    this.q('.tabs [data-tab="nodes"]').title = others.length ? `${act} activos (oídos en las últimas 2 horas) de ${others.length} en total` : "";
     this.renderConvs(); this.renderChat();
     if (s.tab === "nodes") this.renderNodes();
     if (s.tab === "radio") this.renderRadio();
