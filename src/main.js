@@ -81,7 +81,7 @@ class Panel {
     };
     this.q(".btnClose").onclick = () => closePanel(this);
     this.qa(".tabs button").forEach((b) => (b.onclick = () => { this.state.focusNum = null; this.setTab(b.dataset.tab); }));
-    this.q(".messages").addEventListener("click", (e) => { const r = e.target.closest(".relay[data-from]"); if (r) { nodePreview(null); return this.routePop(r); } const t = e.target.closest(".nlink"); if (t) this.showNode(Number(t.dataset.num)); });
+    this.q(".messages").addEventListener("click", (e) => { const r = e.target.closest(".relay[data-from]"); if (r) { nodePreview(null); return this.routePop(r); } const t = e.target.closest(".nlink"); if (t) { nodePreview(null); this.showNode(Number(t.dataset.num)); } });
     if (matchMedia("(hover: hover)").matches) {
       const box = this.q(".messages");
       box.addEventListener("mouseover", (e) => { const t = e.target.closest(".nlink"); if (t) nodePreview(this, t); });
@@ -151,6 +151,7 @@ class Panel {
   }
 
   setTab(t) {
+    nodePreview(null);
     if (app.mode !== "advanced" && ADV_TABS.has(t) && t !== "map") t = "chat";
     if (app.mode === "easy" && t === "radio") t = "chat";
     this.state.tab = t;
@@ -524,6 +525,7 @@ class Panel {
 
   // Abre la ficha de un nodo en la pestaña Nodos/Personas (desde un nombre en el chat).
   showNode(num) {
+    nodePreview(null);
     if (!this.state.nodes.has(num)) return this.toast("No tengo ese nodo en la lista");
     this.state.focusNum = num;
     this.setTab("nodes");
@@ -1336,9 +1338,13 @@ const ROLES = {
   REPEATER: ["Repetidor", "Solo repite, no aparece en la lista", "rrouter"],
 };
 // Ficha resumida de un nodo al pasar el ratón por su nombre en el chat (solo PC).
-let npv = null;
+let npv = null, npvEl = null;
+// La ficha flotante se cierra sola al pulsar, escribir, cambiar de pestaña o si su nombre desaparece.
+for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, () => nodePreview(null), { capture: true, passive: true });
+setInterval(() => { if (npv && !npv.hidden && (!npvEl?.isConnected || !npvEl.offsetParent)) nodePreview(null); }, 500);
 function nodePreview(panel, el) {
-  if (!panel) { if (npv) npv.hidden = true; return; }
+  if (!panel) { if (npv) npv.hidden = true; npvEl = null; return; }
+  npvEl = el;
   const s = panel.state, n = s.nodes.get(Number(el.dataset.num));
   if (!n) return;
   if (!npv) { npv = document.createElement("div"); npv.className = "npreview"; document.body.append(npv); }
