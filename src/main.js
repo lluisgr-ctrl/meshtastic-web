@@ -7,6 +7,7 @@ import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
+import { exportFavorites, importFavoritesFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 
@@ -119,6 +120,9 @@ class Panel {
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { for (const k of Object.keys(this.state.convs)) this.state.convs[k] = []; saveMessages(this); this.renderAll(); } };
     this.q(".btnQr").onclick = () => openQrImport(this);
     this.q(".btnImport").onclick = () => this.q(".importFile").click();
+    this.q(".btnFavExp").onclick = () => exportFavorites(this);
+    this.q(".btnFavImp").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.q(".favFile").click(); };
+    this.q(".favFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importFavoritesFile(this, f); };
     this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
@@ -1320,7 +1324,7 @@ class Panel {
 }
 
 // ---------- Funciones comunes ----------
-function userFields(u) { return { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; }
+function userFields(u) { const r = { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; if (u.publicKey?.length) r.pk = u.publicKey; return r; }
 // Rol del nodo: texto corto, explicación y clase de color.
 const ROLES = {
   CLIENT: ["Cliente", "Uso normal: envía, recibe y repite mensajes", ""],

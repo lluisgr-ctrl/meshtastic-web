@@ -607,14 +607,14 @@ function adminAsk(ctx, reqCase, respCase, ms = 6000) {
 const adminSet = (ctx, c, value) => () => ctx.state.device.sendPacket(toBinary(P.Admin.AdminMessageSchema, create(P.Admin.AdminMessageSchema, { payloadVariant: { case: c, value } })), 6, "self");
 
 // Nombre de archivo con el nombre de la radio (largo, o corto si no hay), como hace la app oficial.
-function backupName(ctx, suffix) {
+export function backupName(ctx, suffix) {
   const s = ctx.state, u = s.myUser || s.nodes.get(s.myNum) || {};
   const clean = (t) => String(t || "").normalize("NFC").replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
   const name = clean(u.longName) || clean(u.shortName) || "nodo";
   const d = new Date(), date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
   return `Meshtastic_${name}_${date}_${suffix}`;
 }
-function download(blob, name) {
+export function download(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
