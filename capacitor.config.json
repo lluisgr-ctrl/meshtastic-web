@@ -1,0 +1,6 @@
+{
+  "appId": "com.lluisgr.meshlora",
+  "appName": "Mesh LoRa",
+  "webDir": "dist/site",
+  "android": { "allowMixedContent": false }
+}

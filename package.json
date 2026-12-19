@@ -10,6 +10,10 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.1",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "@meshtastic/core": "^2.6.7",
     "@meshtastic/transport-web-bluetooth": "^0.1.5",
@@ -20,6 +24,7 @@
     "maplibre-gl": "^5.24.1"
   },
   "devDependencies": {
-    "@bufbuild/protobuf": "^2.17.0"
+    "@bufbuild/protobuf": "^2.17.0",
+    "@capacitor/cli": "^9.2.0"
   }
 }

@@ -1,0 +1,98 @@
+// App Android (Capacitor): el WebView no trae Web Bluetooth ni notificaciones web.
+// Aquí se imita la parte de navigator.bluetooth que usa la app (y el transporte de @meshtastic)
+// encima del Bluetooth nativo (@capacitor-community/bluetooth-le), y Notification encima de
+// notificaciones locales. También arranca un servicio con aviso fijo para seguir conectada en segundo plano.
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { BleClient } from "@capacitor-community/bluetooth-le";
+import { LocalNotifications } from "@capacitor/local-notifications";
+
+export const isNative = !!Capacitor.isNativePlatform?.();
+const KeepAlive = registerPlugin("KeepAlive");
+
+class Emitter {
+  constructor() { this._l = {}; }
+  addEventListener(t, f) { (this._l[t] ||= new Set()).add(f); }
+  removeEventListener(t, f) { this._l[t]?.delete(f); }
+  _emit(t, ev = {}) { for (const f of [...(this._l[t] || [])]) try { f({ type: t, target: this, ...ev }); } catch {} }
+}
+
+const devices = new Map();
+let inited = null;
+const init = () => (inited ||= BleClient.initialize({ androidNeverForLocation: true }));
+
+class Char extends Emitter {
+  constructor(dev, svc, uuid) { super(); this.dev = dev; this.svc = svc; this.uuid = uuid; this.value = null; }
+  async readValue() { const v = await BleClient.read(this.dev.id, this.svc, this.uuid, { timeout: 10000 }); this.value = v; return v; }
+  async writeValue(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf.buffer ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf);
+    await BleClient.write(this.dev.id, this.svc, this.uuid, new DataView(u8.buffer, u8.byteOffset, u8.byteLength), { timeout: 10000 });
+  }
+  async startNotifications() {
+    await BleClient.startNotifications(this.dev.id, this.svc, this.uuid, (v) => { this.value = v; this._emit("characteristicvaluechanged"); });
+    return this;
+  }
+  async stopNotifications() { try { await BleClient.stopNotifications(this.dev.id, this.svc, this.uuid); } catch {} return this; }
+}
+class Service {
+  constructor(dev, uuid) { this.dev = dev; this.uuid = uuid; }
+  async getCharacteristic(uuid) { return new Char(this.dev, this.uuid, uuid); }
+}
+class Gatt {
+  constructor(dev) { this.device = dev; this.connected = false; }
+  async connect() {
+    await init();
+    await BleClient.connect(this.device.id, () => { this.connected = false; this.device._emit("gattserverdisconnected"); KeepAlive.update?.({}).catch?.(() => {}); }, { timeout: 20000 });
+    this.connected = true;
+    try { await BleClient.requestConnectionPriority(this.device.id, 1); } catch {}
+    return this;
+  }
+  disconnect() { this.connected = false; BleClient.disconnect(this.device.id).catch(() => {}); }
+  async getPrimaryService(uuid) { return new Service(this.device, uuid); }
+}
+class Device extends Emitter {
+  constructor(id, name) { super(); this.id = id; this.name = name || ""; this.gatt = new Gatt(this); }
+}
+const devOf = (d) => { let x = devices.get(d.deviceId); if (!x) devices.set(d.deviceId, (x = new Device(d.deviceId, d.name))); else if (d.name) x.name = d.name; return x; };
+
+if (isNative) {
+  const bluetooth = {
+    async requestDevice(opts) {
+      await init();
+      const services = (opts?.filters || []).flatMap((f) => f.services || []);
+      const d = await BleClient.requestDevice({ services, optionalServices: services });
+      return devOf(d);
+    },
+    // Radios ya usadas (para reconectar solas al volver a abrir la app).
+    async getDevices() {
+      await init();
+      let ids = [];
+      try { ids = (JSON.parse(localStorage.getItem("mesh.bleIds"))?.ids || []).filter(Boolean); } catch {}
+      if (!ids.length) return [];
+      try { return (await BleClient.getDevices(ids)).map(devOf); } catch { return ids.map((id) => devOf({ deviceId: id })); }
+    },
+    getAvailability: async () => true,
+  };
+  try { Object.defineProperty(navigator, "bluetooth", { value: bluetooth, configurable: true }); } catch { navigator.bluetooth = bluetooth; }
+
+  // Notificaciones de mensajes nuevos.
+  let perm = "default", nid = 1;
+  LocalNotifications.checkPermissions().then((p) => (perm = p.display === "granted" ? "granted" : "default")).catch(() => {});
+  class NativeNotification {
+    constructor(title, opts = {}) {
+      if (perm !== "granted") return;
+      LocalNotifications.schedule({ notifications: [{ id: nid++ % 100000, title, body: opts.body || "", smallIcon: "ic_stat_mesh", channelId: "mensajes" }] }).catch(() => {});
+    }
+    static get permission() { return perm; }
+    static async requestPermission() { const p = await LocalNotifications.requestPermissions().catch(() => ({})); perm = p.display === "granted" ? "granted" : "denied"; return perm; }
+  }
+  LocalNotifications.createChannel?.({ id: "mensajes", name: "Mensajes", importance: 4, visibility: 1, vibration: true }).catch(() => {});
+  window.Notification = NativeNotification;
+}
+
+// Servicio en primer plano: mientras haya una radio conectada, Android no cierra la app en segundo plano.
+let kaOn = false;
+export function keepAlive(on, text) {
+  if (!isNative) return;
+  if (on) { KeepAlive.start({ title: "Mesh LoRa", text: text || "Conectada a la radio" }).then(() => (kaOn = true)).catch(() => {}); }
+  else if (kaOn) { KeepAlive.stop().catch(() => {}); kaOn = false; }
+}

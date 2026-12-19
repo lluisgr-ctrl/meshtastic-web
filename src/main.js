@@ -1,3 +1,4 @@
+import { isNative, keepAlive } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -68,7 +69,7 @@ class Panel {
     this.q(".btnBle").onclick = () => this.connect("ble");
     this.q(".btnUsb").onclick = () => this.connect("usb");
     this.q(".btnDemo").onclick = () => this.connect("demo");
-    this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); };
+    this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); setTimeout(updateKeepAlive, 500); };
     this.q(".btnReconn").onclick = () => this.reconnectNow();
     // Basic y Simple: botón de mapa en la cabecera (abre/cierra el mapa con los nodos).
     this.q(".btnMap").onclick = () => { this.setTab(this.state.tab === "map" ? "chat" : "map"); setTimeout(() => this.map?.invalidateSize(), 50); };
@@ -230,6 +231,7 @@ class Panel {
       // La librería a veces vuelve a "enlazando" (5) estando ya lista: si la conexión sigue viva, se ignora.
       if (st === 5 && s.status === 7 && s.transport) { this.addLog("Aviso de reconexión del enlace ignorado (la radio sigue lista)"); setTimeout(() => this.state === s && s.status === 7 && d.updateDeviceStatus(7), 0); return; }
       s.status = st;
+      setTimeout(updateKeepAlive, 0);
       this.addLog("Estado: " + (STATUS[st] || st));
       if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); }
       if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
@@ -410,7 +412,7 @@ class Panel {
   scheduleReconnect() {
     clearTimeout(this.reconnTimer);
     if (!this.bleDev) return;
-    if (document.hidden) { this.addLog("Bluetooth cortado; se reconectará al volver a la app"); return; }
+    if (document.hidden && !isNative) { this.addLog("Bluetooth cortado; se reconectará al volver a la app"); return; }
     const n = (this.retries = (this.retries || 0) + 1);
     if (n > 6) { this.addLog("Bluetooth: no se pudo reconectar. Pulsa Bluetooth para conectar de nuevo."); this.toast("No se pudo reconectar por Bluetooth"); return; }
     const wait = Math.min(2000 * n, 10000);
@@ -1612,7 +1614,7 @@ function distKm(la1, lo1, la2, lo2) {
 }
 
 // ---------- PWA: instalar como app y funcionar sin conexión ----------
-if ("serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") {
+if (!isNative && "serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
   // Aviso de versión nueva: compara la versión publicada (en sw.js) con la que está abierta.
   // Sin radios conectadas se recarga sola; con radios, aparece una barra para recargar cuando quieras.
@@ -1845,4 +1847,16 @@ async function resumeBle() {
     p.reconnect();
   }
   if (!i) p0.addLog("La app se reinició (Android la cerró). Pulsa Bluetooth para volver a conectar.");
+}
+
+// App Android: aviso fijo "Conectada a …" mientras haya radios por Bluetooth (así sigue viva en segundo plano).
+let kaText = "";
+function updateKeepAlive() {
+  if (!isNative) return;
+  const on = app.panels.filter((p) => p.last?.kind === "ble" && !p.manualOff && (p.state.device || p.bleDev));
+  const txt = on.map((p) => (p.state.status === 7 ? "" : "⏳ ") + (p.state.myNum ? p.shortName(p.state.myNum) : p.bleDev?.name || "radio")).join(", ");
+  if (!on.length) { if (kaText) keepAlive(false); kaText = ""; return; }
+  if (window.Notification?.permission === "default" && !updateKeepAlive.asked) { updateKeepAlive.asked = true; window.Notification.requestPermission().catch(() => {}); }
+  const t = "Conectada a " + txt;
+  if (t !== kaText) { kaText = t; keepAlive(true, t); }
 }

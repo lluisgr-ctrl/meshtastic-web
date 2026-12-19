@@ -1,0 +1,60 @@
+# Compila la app Android (Capacitor) y la publica en la release "apk" del repo:
+# https://github.com/lluisgr-ctrl/meshtastic-web/releases/download/apk/MeshLoRa.apk
+name: APK Android
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "android/**", "pwa/**", "scripts/**", "package.json", "package-lock.json", "capacitor.config.json", ".github/workflows/apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Web
+        run: |
+          node scripts/build.mjs | tee build.log
+          echo "APK_NAME=$(grep -o 'v20[0-9-]*' build.log | tail -1)" >> $GITHUB_ENV
+          echo "APK_CODE=${{ github.run_number }}" >> $GITHUB_ENV
+      - name: Clave de firma (opcional, desde secretos)
+        env:
+          KS: ${{ secrets.APK_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/k.jks"; echo "APK_KEYSTORE_FILE=$RUNNER_TEMP/k.jks" >> $GITHUB_ENV; fi
+      # Sin secretos: se guarda la clave de depuración entre compilaciones para que cada APK se instale encima del anterior.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: meshlora-debug-keystore
+      - run: npx cap sync android
+      - name: Gradle
+        working-directory: android
+        env:
+          APK_KEYSTORE_PASS: ${{ secrets.APK_KEYSTORE_PASS }}
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk MeshLoRa.apk
+          gh release delete apk --yes --cleanup-tag || true
+          gh release create apk MeshLoRa.apk --title "App Android $APK_NAME" --notes "App Android de Mesh LoRa ($APK_NAME, compilación ${{ github.run_number }}). Descarga MeshLoRa.apk en el móvil e instálala."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeshLoRa-apk
+          path: MeshLoRa.apk
