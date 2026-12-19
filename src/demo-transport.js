@@ -57,7 +57,7 @@ export class DemoTransport {
     const port = p.payloadVariant.value.portnum;
     const relays = FAKE_NODES.filter((x) => x.num !== n.num && x.hops === 0).slice(0, n.hops).map((x) => x.num);
     const payload = port === 70
-      ? toBinary(M.RouteDiscoverySchema, create(M.RouteDiscoverySchema, { route: relays, routeBack: relays }))
+      ? toBinary(M.RouteDiscoverySchema, create(M.RouteDiscoverySchema, { route: relays, routeBack: relays, snrTowards: [...relays, 0].map(() => Math.round((Math.random() * 20 - 12) * 4)), snrBack: [...relays, 0].map(() => Math.round((Math.random() * 20 - 12) * 4)) }))
       : toBinary(M.PositionSchema, create(M.PositionSchema, { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7), time: Math.trunc(Date.now() / 1000) }));
     this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: this.myNum, id: rand(), channel: 0, rxSnr: n.snr, payloadVariant: { case: "decoded", value: { portnum: port, payload, requestId: p.id } } } } });
   }

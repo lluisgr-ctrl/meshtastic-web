@@ -338,7 +338,7 @@ class Panel {
     ev.onTraceRoutePacket.subscribe((p) => {
       const hops = [...(p.data.route || [])].map((n) => this.nodeName(n));
       this.addLog(`Traceroute a ${this.nodeName(p.from)}: yo → ${[...hops, this.nodeName(p.from)].join(" → ")}`);
-      this.toast("Traceroute recibido (ver pestaña Radio)");
+      if (!document.querySelector(".trSplash")) this.toast("Traceroute recibido (ver pestaña Radio)");
     });
     // Respuestas a ping / traceroute / posición: se buscan por el id del paquete enviado (requestId),
     // y para el ping vale también cualquier paquete que llegue del destino después de enviarlo.
@@ -1264,6 +1264,48 @@ class Panel {
     pr.timer = setTimeout(() => this.probeDone(pr, { ok: false, why: pr.relay ? "salió por un repetidor, el destino no contestó" : "tiempo agotado" }), kind === "trace" ? 120e3 : 75e3);
     d.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).catch(() => {});
     this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Petición de posición" }[kind]} a ${this.nodeName(n.num)} enviado`);
+    if (kind === "trace" && !document.querySelector(".routepop")) this.traceSplash(n);
+  }
+
+  // Ventana con el resultado del traceroute: se abre al lanzarlo y se rellena al llegar la respuesta.
+  traceSplash(n) {
+    document.querySelector(".trSplash")?.remove();
+    const ov = document.createElement("div");
+    ov.className = "bwOverlay trSplash";
+    ov.innerHTML = `<div class="bwBox trBox"></div>`;
+    document.body.append(ov);
+    const box = ov.querySelector(".trBox"), t0 = Date.now();
+    const close = () => { ov.remove(); clearInterval(timer); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => e.key === "Escape" && close();
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    const nm = (x) => `<span class="nlink" data-num="${x}">${esc(this.nodeName(x))}</span>`;
+    const chain = (nums, snrs) => `<ol class="trChain">${nums.map((x, i) => `<li>${i ? `<span class="trSnr">${snrs?.[i - 1] != null ? snrHtml(snrs[i - 1], "SNR") : '<span class="mut">SNR ?</span>'}</span> ` : ""}${nm(x)}${x === this.state.myNum ? ' <small class="mut">(tú)</small>' : ""}</li>`).join("")}</ol>`;
+    let lastKey = "";
+    const draw = () => {
+      if (!ov.isConnected) return clearInterval(timer);
+      const tr = n.trace;
+      const key = JSON.stringify(tr) + (tr?.pending ? Math.floor((Date.now() - t0) / 1000) : "");
+      if (key === lastKey) return;
+      lastKey = key;
+      let body;
+      if (!tr || tr.pending) body = `<p class="trSt">⏳ Buscando la ruta… ${Math.floor((Date.now() - t0) / 1000)} s <small class="mut">(puede tardar hasta 2 minutos)</small></p>`;
+      else if (tr.ok) body = `<p class="trSt okbox">✅ Ruta encontrada en ${fmtMs(tr.ms)} · ${hopsTxt(tr.hops)}</p>
+        <div class="trCols"><div><h4>➡️ Ida</h4>${tr.goN ? chain(tr.goN, tr.snrTo) : `<p>${esc(tr.route)}</p>`}</div>
+        <div><h4>⬅️ Vuelta</h4>${tr.backN ? chain(tr.backN, tr.snrBack) : tr.back ? `<p>${esc(tr.back)}</p>` : '<p class="mut">La radio de destino no informó de la vuelta (firmware antiguo).</p>'}</div></div>
+        <p class="mut trNote">El SNR de cada paso es cómo oyó ese nodo al anterior (más alto = mejor).</p>`;
+      else body = `<p class="trSt whyhelp">❌ Sin respuesta: ${esc(tr.why || "")}${tr.ms ? ` (${fmtMs(tr.ms)})` : ""}</p>`;
+      box.innerHTML = `<button class="small bwClose" style="float:right" title="Cerrar">✕</button>
+        <h3>🧭 Traceroute a ${esc(this.nodeName(n.num))}</h3>${body}
+        <p class="btns"><button class="small primary trAgain" ${tr?.pending ? "disabled" : ""}>🔁 Repetir</button> <button class="small trNode">Ficha de ${esc(this.nodeName(n.num))}</button> <button class="small trClose">Cerrar</button></p>`;
+      box.querySelector(".bwClose").onclick = close;
+      box.querySelector(".trClose").onclick = close;
+      box.querySelector(".trNode").onclick = () => { close(); this.showNode(n.num); };
+      box.querySelector(".trAgain").onclick = () => { close(); this.probe(n, "trace"); };
+      box.querySelectorAll(".nlink").forEach((a) => (a.onclick = () => { close(); this.showNode(Number(a.dataset.num)); }));
+    };
+    const timer = setInterval(draw, 500);
+    draw();
   }
 
   probeAnswer(pr, p, dec, heardOnly) {
@@ -1283,9 +1325,10 @@ class Panel {
     }
     if (pr.kind === "trace" && dec?.portnum === P.Portnums.PortNum.TRACEROUTE_APP) {
       const rd = fromBinary(P.Mesh.RouteDiscoverySchema, dec.payload);
-      const go = [s.myNum, ...rd.route, pr.to].map((x) => this.nodeName(x));
-      const back = rd.routeBack?.length ? [pr.to, ...rd.routeBack, s.myNum].map((x) => this.nodeName(x)) : null;
-      return this.probeDone(pr, { ok: true, route: go.join(" → "), back: back?.join(" → "), hops: rd.route.length });
+      const goN = [s.myNum, ...rd.route, pr.to], backN = rd.routeBack?.length || rd.snrBack?.length ? [pr.to, ...(rd.routeBack || []), s.myNum] : null;
+      const go = goN.map((x) => this.nodeName(x)), back = backN?.map((x) => this.nodeName(x));
+      const snr = (a) => [...(a || [])].map((v) => (v === -128 ? null : v / 4));
+      return this.probeDone(pr, { ok: true, route: go.join(" → "), back: back?.join(" → "), hops: rd.route.length, goN, backN, snrTo: snr(rd.snrTowards), snrBack: snr(rd.snrBack) });
     }
     if (pr.kind === "pos" && dec?.portnum === P.Portnums.PortNum.POSITION_APP) {
       const pos = posFields(fromBinary(P.Mesh.PositionSchema, dec.payload));
@@ -1304,7 +1347,7 @@ class Panel {
     const txt = pr.kind === "ping" ? (r.ok ? `responde en ${fmtMs(ms)}` : `no responde (${r.why})`)
       : pr.kind === "trace" ? (r.ok ? `ruta: ${r.route}` : `traceroute sin respuesta (${r.why})`)
       : r.ok ? "posición recibida" : `posición: ${r.why}`;
-    this.toast(`${name}: ${txt}`);
+    if (!(pr.kind === "trace" && document.querySelector(".trSplash"))) this.toast(`${name}: ${txt}`);
     this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Posición" }[pr.kind]} ${name}: ${txt}${r.back ? " · vuelta: " + r.back : ""} (${fmtMs(ms)})`);
     this.savePings();
     this.renderSoon();
