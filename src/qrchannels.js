@@ -67,7 +67,7 @@ async function decodeFrame(src, w, h, canvas) {
   return jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" })?.data || null;
 }
 
-export function openQrImport(ctx) {
+export function openQrImport(ctx, opts = {}) {
   ctx.q(".qrmodal")?.remove();
   const el = document.createElement("div");
   el.className = "rmodal qrmodal";
@@ -136,8 +136,10 @@ export function openQrImport(ctx) {
   const go = () => got(el.querySelector(".qurl").value);
   el.querySelector(".qgo").onclick = go;
   el.querySelector(".qurl").addEventListener("keydown", (e) => e.key === "Enter" && go());
+  // Desde un archivo de canales: se salta la cámara y se va directo a elegir canales.
+  if (opts.url) { el.querySelector(".rhead b").textContent = "📻 Importar canales" + (opts.title ? " · " + opts.title : ""); if (got(opts.url)) return; }
   // En el móvil se abre la cámara directamente.
-  if (matchMedia("(pointer: coarse)").matches) startCam();
+  else if (matchMedia("(pointer: coarse)").matches) startCam();
 }
 
 // ---------- Canales ----------

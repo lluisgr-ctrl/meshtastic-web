@@ -301,10 +301,10 @@ function isChanged(a, b) {
   return a.role !== b.role || toBinary(P.Channel.ChannelSchema, create(P.Channel.ChannelSchema, a)).join() !== toBinary(P.Channel.ChannelSchema, b).join();
 }
 
-function channelUrl(ctx) {
+export function channelUrl(ctx) {
   const s = ctx.state;
   const settings = [...s.channelsRaw.values()].filter((c) => c.role !== 0).sort((a, b) => a.index - b.index).map((c) => c.settings || create(P.Channel.ChannelSettingsSchema));
-  const set = create(P.AppOnly.ChannelSetSchema, { settings, loraConfig: s.config.lora });
+  const set = create(P.AppOnly.ChannelSetSchema, { settings, loraConfig: s.config.lora || s.lora });
   const bytes = toBinary(P.AppOnly.ChannelSetSchema, set);
   return "https://meshtastic.org/e/#" + b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }

@@ -7,7 +7,7 @@ import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
-import { exportFavorites, importFavoritesFile } from "./favorites.js";
+import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 
@@ -122,6 +122,9 @@ class Panel {
     this.q(".btnImport").onclick = () => this.q(".importFile").click();
     this.q(".btnFavExp").onclick = () => exportFavorites(this);
     this.q(".btnFavImp").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.q(".favFile").click(); };
+    this.q(".btnChExp").onclick = () => exportChannels(this);
+    this.q(".btnChImp").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.q(".chFile").click(); };
+    this.q(".chFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importChannelsFile(this, f); };
     this.q(".favFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importFavoritesFile(this, f); };
     this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
     this.q("#pktFilter").oninput = () => this.renderSoon();
