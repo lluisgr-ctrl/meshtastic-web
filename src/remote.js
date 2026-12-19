@@ -238,7 +238,7 @@ function render(ctx, keepForm = false) {
   el?.remove();
   el = document.createElement("div");
   el.className = "rmodal";
-  const myKey = ctx.state.config.security?.publicKey;
+  const myKey = myPubKey(ctx);
   const sel = [["owner", "Usuario (nombre)"], ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ["ch:" + i, "Canal " + i]), ...CFG_FIELDS.filter((f) => CFG_LABELS[f.localName]).map((f) => ["cfg:" + f.localName, "Radio · " + CFG_LABELS[f.localName]]), ...MOD_FIELDS.map((f) => ["mod:" + f.localName, "Módulo · " + MOD_LABELS[f.localName]])];
   el.innerHTML = `<div class="rbox">
     <div class="rhead"><b>🛠️ Administrar ${ctx.esc(ctx.nodeName(num))}</b> <small>${ctx.hexId(num)}</small><span style="flex:1"></span><button class="small rclose">✕</button></div>
@@ -577,7 +577,7 @@ async function gpio(ctx, num, what) {
 
 // ---------- Ayuda en Configuración → Seguridad ----------
 export function securityHelper(ctx, form) {
-  const myKey = ctx.state.config.security?.publicKey;
+  const myKey = myPubKey(ctx);
   const box = document.createElement("div");
   box.className = "card";
   box.innerHTML = `<b>Administración remota</b>
@@ -623,7 +623,7 @@ function copyAndStore(ctx, key, name, id) {
 }
 
 export function rememberMyRadio(ctx) {
-  const s = ctx.state, key = s.config.security?.publicKey;
+  const s = ctx.state, key = myPubKey(ctx);
   if (!s.myNum || !key?.length) return;
   const mine = lsGet(LS_MINE);
   const prev = mine[s.myNum]?.name;
@@ -644,7 +644,7 @@ export function renderRemoteTab(ctx) {
   const mine = lsGet(LS_MINE);
   const sec = s.config.security;
   const adminKeys = (sec?.adminKey || []).map((k) => b64(k));
-  const myKey = sec?.publicKey?.length ? b64(sec.publicKey) : null;
+  const mk = myPubKey(ctx), myKey = mk?.length ? b64(mk) : null;
   const myName = ctx.nodeName(s.myNum);
   const nameForKey = (k) => Object.entries(mine).find(([, v]) => v.key === k)?.[1].name;
   const others = Object.entries(mine).filter(([n, v]) => Number(n) !== s.myNum && v.key !== myKey);
@@ -787,4 +787,18 @@ function ago(t) {
   if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
   if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
   return `hace ${Math.floor(s / 86400)} d`;
+}
+
+// Clave pública de MI radio: de la config de Seguridad; si no llegó, de mi ficha de usuario.
+// Si falta, se vuelve a pedir la config de Seguridad a la radio (a veces se pierde al cargar por Bluetooth).
+export function myPubKey(ctx) {
+  const s = ctx.state;
+  const k = s.config?.security?.publicKey?.length ? s.config.security.publicKey : s.myUser?.publicKey?.length ? s.myUser.publicKey : s.nodes.get(s.myNum)?.pk;
+  if (!k?.length && s.device && s.status === 7 && !s.secAsked) {
+    s.secAsked = true;
+    const before = s.config?.security;
+    s.device.getConfig(7).catch(() => {});
+    setTimeout(() => { if (ctx.state === s && s.config?.security !== before) { renderRemoteTab(ctx); ctx.renderAll?.(); } }, 4000);
+  }
+  return k?.length ? k : null;
 }

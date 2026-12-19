@@ -166,7 +166,7 @@ export class DemoTransport {
     if (req.payloadVariant.case === "getConfigRequest") {
       const k = Protobuf.Config.ConfigSchema.oneofs[0].fields[req.payloadVariant.value]?.localName;
       if (!k) return;
-      const cfg = this._cfgs?.[k] || create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: k, value: k === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : {} } });
+      const cfg = this._cfgs?.[k] || create(Protobuf.Config.ConfigSchema, { payloadVariant: { case: k, value: k === "lora" ? { region: 3, modemPreset: 0, usePreset: true, hopLimit: 3, txEnabled: true } : k === "security" ? { publicKey: this.pubKey, privateKey: this.privKey } : {} } });
       const payload = toBinary(A.AdminMessageSchema, create(A.AdminMessageSchema, { payloadVariant: { case: "getConfigResponse", value: cfg } }));
       return this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0, payloadVariant: { case: "decoded", value: { portnum: 6, payload, requestId: p.id } } } } });
     }
