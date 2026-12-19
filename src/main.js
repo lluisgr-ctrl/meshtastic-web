@@ -68,7 +68,7 @@ class Panel {
     this.q(".btnBle").onclick = () => this.connect("ble");
     this.q(".btnUsb").onclick = () => this.connect("usb");
     this.q(".btnDemo").onclick = () => this.connect("demo");
-    this.q(".btnDisc").onclick = () => this.disconnect();
+    this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); };
     this.q(".btnReconn").onclick = () => this.reconnectNow();
     // Basic y Simple: botón de mapa en la cabecera (abre/cierra el mapa con los nodos).
     this.q(".btnMap").onclick = () => { this.setTab(this.state.tab === "map" ? "chat" : "map"); setTimeout(() => this.map?.invalidateSize(), 50); };
@@ -142,7 +142,11 @@ class Panel {
   // puede no ser real todavía.
   ready() {
     const s = this.state;
-    return !!s.device && s.status === 7;
+    if (!s.device) return false;
+    if (s.status === 7) return true;
+    // Mientras sigue cargando nodos ya se puede usar: la radio manda antes sus canales y ajustes,
+    // así que con su número, los canales y al menos 5 nodos se deja enviar, hacer ping, etc.
+    return (s.status === 5 || s.status === 6) && !!s.myNum && s.channels?.size > 0 && s.nodes.size >= 6;
   }
 
   // ¿Es la radio que estás usando? Con varias, solo la última que has tocado (o la visible en el móvil).
@@ -162,6 +166,7 @@ class Panel {
     if (app.mode !== "advanced" && ADV_TABS.has(t) && t !== "map") t = "chat";
     if (app.mode === "easy" && t === "radio") t = "chat";
     this.state.tab = t;
+    this.saveUi();
     if (t === "chat") delete this.state.unread[this.state.current];
     this.qa(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     this.qa(".view").forEach((v) => (v.hidden = v.dataset.view !== t));
@@ -194,6 +199,8 @@ class Panel {
         fixBle(transport, (m) => this.addLog(m));
         this.retries = 0;
         this.last = { kind, dev: this.bleDev };
+        this.manualOff = false;
+        rememberBle();
       }
       else if (kind === "usb") {
         const port = await navigator.serial.requestPort();
@@ -256,7 +263,7 @@ class Panel {
     ev.onConfigPacket.subscribe(touch); ev.onModuleConfigPacket.subscribe(touch); ev.onChannelPacket.subscribe(touch); ev.onNodeInfoPacket.subscribe(touch);
     ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
-      s.myNum = m.myNodeNum; loadMessages(this);
+      s.myNum = m.myNodeNum; loadMessages(this); this.restoreUi();
       // Última señal recibida de la sesión anterior: se muestra (atenuada) hasta que llegue un paquete nuevo.
       try { const lr = JSON.parse(localStorage.getItem("mesh.lastRx." + s.myNum)); if (lr && !s.lastRx) s.lastRx = { ...lr, old: true }; } catch {}
       try {
@@ -777,6 +784,21 @@ class Panel {
     }
   }
 
+  // Pestaña y conversación abiertas: si Android cierra la app en segundo plano, al volver se abre donde estabas.
+  saveUi() {
+    const s = this.state;
+    if (s.myNum) try { localStorage.setItem("mesh.ui." + s.myNum, JSON.stringify({ tab: s.tab, current: s.current })); } catch {}
+  }
+  restoreUi() {
+    const s = this.state;
+    if (this.uiRestored || !s.myNum) return;
+    this.uiRestored = true;
+    try {
+      const u = JSON.parse(localStorage.getItem("mesh.ui." + s.myNum));
+      if (u?.current) s.current = u.current;
+      if (u?.tab && u.tab !== s.tab) this.setTab(u.tab);
+    } catch {}
+  }
   openConv(key) {
     this.state.current = key;
     delete this.state.unread[key];
@@ -805,9 +827,12 @@ class Panel {
     const s = this.state;
     this.applyClock();
     const st = this.q(".status");
-    st.textContent = app.mode === "easy" ? ({ 7: "✅ Conectada", 2: "Sin conectar" }[s.status] || (s.status ? "⏳ Conectando…" : "Sin conectar"))
+    const early = s.status !== 7 && this.ready();
+    st.textContent = early ? `✅ Lista · cargando ${s.nodes.size} nodos…`
+      : app.mode === "easy" ? ({ 7: "✅ Conectada", 2: "Sin conectar" }[s.status] || (s.status ? "⏳ Conectando…" : "Sin conectar"))
       : (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
-    st.className = "status " + (s.status === 7 ? "ok" : s.status === 2 ? "off" : "busy");
+    st.title = early ? "Ya puedes enviar mensajes, hacer ping, etc. La lista de nodos se sigue completando." : "";
+    st.className = "status " + (s.status === 7 || early ? "ok" : s.status === 2 ? "off" : "busy");
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
     this.q(".btnReconn").hidden = !this.last;
@@ -1533,6 +1558,7 @@ $("#btnAdd").onclick = addPanel;
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
 addPanel();
 setMode(app.mode);
+resumeBle();
 window.meshApp = app; // útil para depurar desde la consola
 
 function hopsTxt(h) { return h === 0 ? "0 saltos (directo)" : h + (h === 1 ? " salto" : " saltos"); }
@@ -1553,7 +1579,8 @@ if ("serviceWorker" in navigator && window.isSecureContext && location.protocol 
       const txt = await (await fetch("sw.js?t=" + Date.now(), { cache: "no-store" })).text();
       const ver = txt.match(/mesh-lora-([\d-]+)/)?.[1];
       if (!ver || !myVer || ver <= myVer) return;
-      if (!app.panels.some((p) => p.state.device)) { location.reload(); return; }
+      // Recargar solo si nunca se ha conectado una radio en esta sesión (si no, se perdería la conexión al volver a la app).
+      if (!app.panels.some((p) => p.state.device || p.last)) { location.reload(); return; }
       let bar = document.getElementById("updBar");
       if (!bar) {
         bar = document.createElement("button"); bar.id = "updBar";
@@ -1743,4 +1770,36 @@ function pullToReconnect(panel) {
     if (y0 !== null && dy > 110) panel.reconnectNow();
     y0 = null; dy = 0; tip.style.opacity = 0; tip.style.transform = "translate(-50%, 0)";
   });
+}
+
+// ---------- Volver a la app tras cerrarla Android ----------
+// Android puede cerrar la página en segundo plano para ahorrar memoria; al volver se carga de nuevo.
+// Se guardan las radios Bluetooth conectadas y, si el navegador deja (getDevices), se reconectan solas.
+function rememberBle() {
+  const ids = app.panels.map((p) => (!p.manualOff && p.last?.kind === "ble" && p.last.dev?.id) || null);
+  try { localStorage.setItem("mesh.bleIds", JSON.stringify({ t: Date.now(), ids })); } catch {}
+}
+async function resumeBle() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("mesh.bleIds")); } catch {}
+  const ids = (saved?.ids || []).filter(Boolean);
+  if (!ids.length || Date.now() - saved.t > 12 * 3600e3) return;
+  const p0 = app.panels[0];
+  if (!navigator.bluetooth?.getDevices) { p0.addLog("La app se reinició (Android la cerró). Este navegador no deja reconectar solo: pulsa Bluetooth."); return; }
+  let devs = [];
+  try { devs = await navigator.bluetooth.getDevices(); } catch {}
+  let i = 0;
+  for (const id of saved.ids) {
+    if (!id) continue;
+    const dev = devs.find((d) => d.id === id);
+    if (!dev) continue;
+    const p = app.panels[i] || addPanel();
+    i++;
+    if (!p) break;
+    p.bleDev = dev; p.last = { kind: "ble", dev }; p.retries = 0;
+    p.addLog(`La app se reinició: reconectando con ${dev.name || "la radio"}…`);
+    p.toast(`Reconectando con ${dev.name || "la radio"}…`);
+    p.reconnect();
+  }
+  if (!i) p0.addLog("La app se reinició (Android la cerró). Pulsa Bluetooth para volver a conectar.");
 }
