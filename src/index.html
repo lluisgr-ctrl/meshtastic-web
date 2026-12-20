@@ -48,7 +48,7 @@
   @media (max-height: 560px) and (max-width: 900px) {
     header.top, .phead .selfstats, .phead .pkind, .chatTitle .kind { display:none !important; }
     .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
-    .tabs button { padding-top:4px; padding-bottom:4px; }
+    .tabs button { padding-top:3px; padding-bottom:3px; }
   }
   /* Móvil: todo un 18 % más grande para leer bien (en PC se mantiene compacto). */
   @media (max-width: 600px) { body { zoom:1.18; height:calc(var(--appH, 100vh) / 1.18); right:auto; width:calc(100vw / 1.18); } }
@@ -87,9 +87,24 @@
   .connect .big { flex:1; min-width:130px; padding:12px; }
   .support { color:var(--warn); font-size:13px; margin:8px 0 0; } .support:empty { display:none; }
   .linkbtn { background:none; border:0; color:var(--mut); text-decoration:underline; padding:4px; }
-  .tabs { display:flex; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
-  .tabs button { flex:1; border:0; border-radius:0; background:transparent; color:var(--mut); padding:9px 10px; border-bottom:2px solid transparent; white-space:nowrap; }
-  .tabs button.on { color:var(--text); border-bottom-color:var(--pc); }
+  /* Navegación: raíl de iconos a la izquierda (PC) y barra abajo (móvil). */
+  .pbody { flex:1; min-height:0; display:flex; }
+  .tabs { display:flex; flex-direction:column; width:66px; flex:none; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; overflow-x:hidden; position:relative; }
+  .tabs button { position:relative; flex:none; display:flex; flex-direction:column; align-items:center; gap:1px; border:0; border-radius:0; background:transparent; color:var(--mut); padding:8px 2px 7px; border-left:3px solid transparent; font-size:10.5px; white-space:nowrap; }
+  .tabs button i { font-style:normal; font-size:20px; line-height:1.25; }
+  .tabs button.on { color:var(--text); border-left-color:var(--pc); background:color-mix(in srgb, var(--pc) 14%, var(--panel)); font-weight:600; }
+  .tabs .tabbadge, .tabs .nodeCount:not(:empty) { position:absolute; top:3px; left:calc(50% + 5px); line-height:15px; }
+  .tabs .nodeCount:not(:empty) { background:#3b4654; color:var(--text); border-radius:8px; font-size:10px; padding:0 5px; font-weight:600; }
+  body.advanced .tabs button.adv { display:flex !important; }
+  body .tabs button.tabMore, body.advanced .tabs button.adv.tabMore { display:none !important; }
+  .moreMenu { position:absolute; z-index:60; right:6px; bottom:calc(100% + 6px); background:var(--panel); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 30px #000a; display:flex; flex-direction:column; min-width:190px; padding:4px; }
+  .moreMenu[hidden] { display:none; }
+
+  .nfBtn { display:none; flex:none; }
+  .conv .cmain { display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+  .conv .clabel { overflow:hidden; text-overflow:ellipsis; }
+  .conv .cprev, .conv .ctime, .backConv { display:none; }
+  .conv .cside { display:flex; flex-direction:column; align-items:flex-end; gap:2px; flex:none; }
   .views { flex:1; min-height:0; display:flex; overflow:hidden; }
   .view { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; }
   .view[hidden] { display:none !important; }
@@ -319,11 +334,11 @@
   body.easy .noeasy { display:none !important; }
   body.easy .chatTitle .kind,
   body.easy .nodebar, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
-  body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle > span:nth-child(2) { display:none !important; }
+  body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle .me + span { display:none !important; }
   body.easy .panel { font-size:17px; }
   body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }
   body.easy .connect { justify-content:center; }
-  body.easy .tabs button { font-size:17px; padding:10px 14px; }
+  body.easy .tabs button { font-size:12px; } body.easy .tabs button i { font-size:23px; }
   body.easy .convs button { font-size:16px; padding:7px 12px; }
   body.easy .messages .msg { font-size:17px; }
   body.easy .msgInput { font-size:17px; }
@@ -349,9 +364,30 @@
   .panel .leaflet-container { background:#0a1017; }
 
   @media (max-width: 640px) {
+    .pbody { flex-direction:column; }
+    .pbody .views { order:1; }
+    .tabs { order:2; flex-direction:row; width:auto; overflow:visible; border-right:0; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+    .tabs button { flex:1 1 0; min-width:0; border-left:0; border-top:2px solid transparent; padding:5px 2px 6px; }
+    .tabs button.on { border-top-color:var(--pc); background:transparent; color:var(--pc); }
+    body.advanced .tabs button.adv[data-tab] { display:none !important; }
+    body.advanced .tabs button.adv.tabMore { display:flex !important; }
     .view[data-view="chat"] { flex-direction:column; }
-    .convs { width:auto; flex-direction:row; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; padding:4px 6px; gap:4px; }
-    .conv { flex:none; }
+    .view[data-view="chat"].listing .chat { display:none; }
+    .view[data-view="chat"]:not(.listing) .convs { display:none; }
+    .convs { width:auto; flex:1; border-right:0; padding:0; gap:0; overflow-y:auto; }
+    .conv { flex:none; border-radius:0; border:0; border-bottom:1px solid var(--line); padding:10px 12px; color:var(--text); font-size:15px; }
+    .conv.on { background:transparent; border-color:var(--line); font-weight:400; }
+    .conv .clabel { font-weight:700; }
+    .conv .cprev { display:block; color:var(--mut); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .conv .ctime { display:block; color:var(--mut); font-size:11px; }
+    body.easy .convs button { font-size:17px; padding:11px 12px; }
+    .backConv { display:inline-block; flex:none; font-size:18px; padding:0 10px 0 2px; background:none; border:0; color:var(--text); }
+    .nfBtn { display:inline-block; }
+    .tabs .moreMenu button { flex:none; flex-direction:row; justify-content:flex-start; align-items:center; text-align:left; border:0; border-radius:8px; background:transparent; color:var(--text); padding:10px 12px; font-size:15px; font-weight:400; }
+    .tabs .moreMenu button.on { background:#1f3a2b; color:var(--text); }
+    .nodebar { flex-wrap:wrap; }
+    .nodebar input { max-width:none; }
+    .nodebar:not(.nfOpen) select, .nodebar:not(.nfOpen) .nodeRefresh { display:none; }
     .msg { max-width:90%; }
     .cfg { flex-direction:column; } .cfgNav { width:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; border-right:0; border-bottom:1px solid var(--line); }
     .navg { display:none; } .cfgNav button { white-space:nowrap; }
@@ -400,14 +436,16 @@
   </div>
 
   <nav class="tabs">
-    <button data-tab="chat" class="on">💬 Mensajes</button>
-    <button data-tab="nodes">👥 Nodos <span class="nodeCount"></span></button>
-    <button data-tab="map">🗺️ Mapa</button>
-    <button data-tab="telemetry" class="adv">📈 Telemetría</button>
-    <button data-tab="config" class="adv">🛠️ Configuración</button>
-    <button data-tab="packets" class="adv">📦 Paquetes</button>
-    <button data-tab="remote" class="adv">🛰️ Remoto</button>
-    <button data-tab="radio">⚙️ Radio</button>
+    <button data-tab="chat" class="on"><i>💬</i><span class="tl">Mensajes</span></button>
+    <button data-tab="nodes"><i>👥</i><span class="tl">Nodos</span><span class="nodeCount"></span></button>
+    <button data-tab="map"><i>🗺️</i><span class="tl">Mapa</span></button>
+    <button data-tab="telemetry" class="adv"><i>📈</i><span class="tl">Telemetría</span></button>
+    <button data-tab="config" class="adv"><i>🛠️</i><span class="tl">Config.</span></button>
+    <button data-tab="packets" class="adv"><i>📦</i><span class="tl">Paquetes</span></button>
+    <button data-tab="remote" class="adv"><i>🛰️</i><span class="tl">Remoto</span></button>
+    <button data-tab="radio"><i>⚙️</i><span class="tl">Radio</span></button>
+    <button class="tabMore adv" title="Telemetría, configuración, paquetes y remoto"><i>⋯</i><span class="tl">Más</span></button>
+    <div class="moreMenu" hidden></div>
   </nav>
 
   <div class="views">
@@ -429,7 +467,7 @@
 
     <section class="view scroll" data-view="nodes" hidden>
       <div class="nodebar">
-        <input class="nodeSearch" placeholder="🔎 Buscar">
+        <input class="nodeSearch" placeholder="🔎 Buscar nodo"><button class="small nfBtn" title="Filtrar y ordenar">⚲ Filtros</button>
         <select class="nodeFilter" title="Qué nodos mostrar">
           <option value="1">👁 1 h</option><option value="2">👁 2 h</option><option value="24">👁 24 h</option><option value="0">👁 Todos</option><option value="fav">★ Fav</option>
         </select>

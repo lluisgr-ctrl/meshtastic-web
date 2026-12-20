@@ -33,6 +33,12 @@ class Panel {
     this.color = COLORS.find((c) => !app.panels.some((p) => p.color === c)) || COLORS[0];
     this.root.addEventListener("pointerdown", () => { if (app.active !== this) { app.active = this; renderRadioTabs(); this.markSeen(); } }, true);
     this.root.style.setProperty("--pc", this.color);
+    { // Raíl (PC) / barra abajo (móvil): pestañas y vistas en un mismo contenedor.
+      const body = document.createElement("div"); body.className = "pbody";
+      const tabs = this.root.querySelector(".tabs"), views = this.root.querySelector(".views");
+      tabs.before(body); body.append(tabs, views);
+    }
+    this.chatList = true; // móvil: Mensajes empieza en la lista de conversaciones
     this.state = this.freshState();
     this.cfgSection = "user";
     this.renderPending = false;
@@ -81,7 +87,31 @@ class Panel {
       catch (e) { this.toast("No se pudo actualizar: " + (e?.message || e)); }
     };
     this.q(".btnClose").onclick = () => closePanel(this);
-    this.qa(".tabs button").forEach((b) => (b.onclick = () => { this.state.focusNum = null; this.setTab(b.dataset.tab); }));
+    this.qa(".tabs button[data-tab]").forEach((b) => (b.onclick = () => {
+      this.state.focusNum = null;
+      // En el móvil, tocar «Mensajes» estando ya en un chat vuelve a la lista de conversaciones.
+      if (b.dataset.tab === "chat" && this.state.tab === "chat" && isNarrow() && !this.chatList) return this.backToList();
+      this.setTab(b.dataset.tab);
+    }));
+    { // «⋯ Más» (móvil, Avanzado): Telemetría, Configuración, Paquetes y Remoto.
+      const more = this.q(".tabMore"), menu = this.q(".moreMenu");
+      more.onclick = (e) => {
+        e.stopPropagation();
+        if (!menu.hidden) { menu.hidden = true; return; }
+        menu.innerHTML = "";
+        for (const t of this.qa(".tabs button.adv[data-tab]")) {
+          const b = document.createElement("button");
+          b.textContent = t.querySelector("i").textContent + "  " + ({ config: "Configuración" }[t.dataset.tab] || t.querySelector(".tl").textContent);
+          b.classList.toggle("on", t.dataset.tab === this.state.tab);
+          b.onclick = () => { menu.hidden = true; this.setTab(t.dataset.tab); };
+          menu.append(b);
+        }
+        menu.hidden = false;
+      };
+      document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+    }
+    this.q(".nfBtn").onclick = () => this.q(".nodebar").classList.toggle("nfOpen");
+    window.addEventListener("popstate", () => { if (!this.chatList) { this.chatList = true; this.applyChatMode(); } });
     this.q(".messages").addEventListener("click", (e) => { const r = e.target.closest(".relay[data-from]"); if (r) { nodePreview(null); return this.routePop(r); } const t = e.target.closest(".nlink"); if (t) { nodePreview(null); this.showNode(Number(t.dataset.num)); } });
     if (matchMedia("(hover: hover)").matches) {
       const box = this.q(".messages");
@@ -100,6 +130,7 @@ class Panel {
     this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
+      if (e.target.closest(".backConv")) return this.backToList();
       if (e.target.closest(".delConv")) {
         // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
         const s = this.state, k = s.current;
@@ -171,8 +202,11 @@ class Panel {
     this.state.tab = t;
     this.saveUi();
     if (t === "chat") delete this.state.unread[this.state.current];
-    this.qa(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    this.qa(".tabs button[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    this.q(".tabMore").classList.toggle("on", ADV_TABS.has(t));
+    this.q(".moreMenu").hidden = true;
     this.qa(".view").forEach((v) => (v.hidden = v.dataset.view !== t));
+    this.applyChatMode();
     if (t === "config") Adv.renderConfig(this);
     if (t === "remote") Rem.renderRemoteTab(this);
     if (t === "map") setTimeout(() => this.map?.invalidateSize(), 50);
@@ -825,7 +859,19 @@ class Panel {
   openConv(key) {
     this.state.current = key;
     delete this.state.unread[key];
+    if (this.chatList && isNarrow()) { try { history.pushState({ meshChat: 1 }, ""); this._pushed = true; } catch {} }
+    this.chatList = false;
     this.setTab("chat");
+  }
+
+  // Móvil: Mensajes muestra la lista de conversaciones o un chat a pantalla completa (con ← para volver).
+  applyChatMode() {
+    this.q('.view[data-view="chat"]').classList.toggle("listing", this.chatList);
+  }
+
+  backToList() {
+    if (this._pushed && history.state?.meshChat) { this._pushed = false; history.back(); return; }
+    this.chatList = true; this.applyChatMode();
   }
 
   // ---------- Render ----------
@@ -867,7 +913,7 @@ class Panel {
     // Activos (oídos en las últimas 2 h) / totales, igual que en la barra de estado; en los tres modos.
     const others = [...s.nodes.values()].filter((x) => x.num !== s.myNum);
     const act = others.filter((x) => x.lastHeard && Date.now() - x.lastHeard < 2 * 3600e3).length;
-    this.q(".nodeCount").textContent = others.length ? `(${act}/${others.length})` : "";
+    this.q(".nodeCount").textContent = others.length ? String(act) : "";
     this.q('.tabs [data-tab="nodes"]').title = others.length ? `${act} activos (oídos en las últimas 2 horas) de ${others.length} en total` : "";
     this.renderConvs(); this.renderChat();
     if (s.tab === "nodes") this.renderNodes();
@@ -960,7 +1006,7 @@ class Panel {
   renderChatBadge() {
     const total = Object.values(this.state.unread).reduce((a, b) => a + b, 0);
     const b = this.q('.tabs [data-tab="chat"]');
-    if (b) b.innerHTML = "💬 Mensajes" + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
+    if (b) b.innerHTML = '<i>💬</i><span class="tl">Mensajes</span>' + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
     updateAppBadge();
     if (app.panels.length > 1 && this._lastTabKey !== total + ":" + this.state.myNum) { this._lastTabKey = total + ":" + this.state.myNum; renderRadioTabs(); }
   }
@@ -972,10 +1018,11 @@ class Panel {
     for (const c of this.convList()) {
       const b = document.createElement("button");
       b.className = "conv" + (c.key === this.state.current ? " on" : "");
-      b.textContent = c.label;
-      if (c.title) b.title = c.title;
+      const last = (this.state.convs[c.key] || []).at(-1);
+      const prev = last ? (last.mine ? "Tú: " : c.key.startsWith("ch:") ? this.shortName(last.from) + ": " : "") + (last.text || (last.pos ? "📍 posición" : "")) : "Sin mensajes";
       const u = this.state.unread[c.key];
-      if (u) { const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = u; b.append(badge); }
+      b.innerHTML = `<span class="cmain"><span class="clabel">${esc(c.label)}</span><span class="cprev">${esc(prev)}</span></span><span class="cside">${last ? `<span class="ctime">${esc(fmtTime(last.time))}</span>` : ""}${u ? `<span class="badge">${u}</span>` : ""}</span>`;
+      if (c.title) b.title = c.title;
       b.onclick = () => this.openConv(c.key);
       el.append(b);
     }
@@ -1038,7 +1085,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = !this.ready();
@@ -1550,6 +1597,7 @@ function resHtml(n) {
 function tbtn(label, title, fn) { const b = document.createElement("button"); b.className = "tiny"; b.textContent = label; b.title = title; b.onclick = fn; return b; }
 function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function isNarrow() { return matchMedia("(max-width: 640px)").matches; }
 function fmtTime(t) { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
 function ago(t) {
   const s = Math.max(0, (Date.now() - t) / 1000);
