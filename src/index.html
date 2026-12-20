@@ -336,6 +336,11 @@
   .map { flex:1; min-height:250px; background:#0a1017; }
   .mapbar { display:flex; gap:8px; align-items:center; padding:6px 10px; font-size:13px; color:var(--mut); }
   .pin { background:#3b4654; color:#fff; border:2px solid #fff; border-radius:11px; font:700 11px system-ui; text-align:center; line-height:18px; height:22px; width:40px; }
+  #mapInfo { flex:1; min-width:0; }
+  .mapbar button { white-space:nowrap; flex:none; }
+  @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } }
+  .meDot { width:16px; height:16px; border-radius:50%; background:#3b82f6; border:3px solid #fff; box-shadow:0 0 0 4px #3b82f655; }
+  .rtLbl { background:#0d1520e0; color:#fff; border:1px solid var(--line); border-radius:6px; padding:0 4px; font:600 11px system-ui; white-space:nowrap; }
   .pin.fresh { background:var(--acc2); } .pin.me { background:var(--pc); color:#06140c; }
   /* Telemetría compacta: valores en línea («Batería 85 %») y gráficas pequeñas de dos en dos. */
   #telemetry { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap:8px; align-items:start; }
@@ -594,7 +599,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><span id="mapInfo"></span><span style="flex:1"></span><button class="btnFit small">Centrar</button></div>
+      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnFit small">Centrar</button></div>
       <div id="map" class="map"></div>
     </section>
 

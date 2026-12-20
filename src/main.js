@@ -178,6 +178,8 @@ class Panel {
     ns.onchange = () => { localStorage.setItem("mesh.nodeSort", ns.value); this.renderAll(); };
     this.q(".nodeSearch").oninput = () => this.renderAll();
     this.q(".btnFit").onclick = () => Adv.fitMap(this);
+    this.q(".btnMe").onclick = () => Adv.locateMe(this);
+    this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
 
@@ -1621,6 +1623,15 @@ class Panel {
     if (kind === "trace" && !document.querySelector(".routepop")) this.traceSplash(n);
   }
 
+  // Dibuja en el mapa la ruta del último traceroute (ida y vuelta) de un nodo.
+  routeOnMap(n) {
+    const tr = n.trace;
+    if (!tr?.ok || !tr.goN) return this.toast("No hay ruta de traceroute para dibujar");
+    this.mapRoute = { to: n.num, go: tr.goN, back: tr.backN || null, snrTo: tr.snrTo, snrBack: tr.snrBack };
+    this.map && (this.map._fitted = false);
+    this.setTab("map");
+  }
+
   // Ventana con el resultado del traceroute: se abre al lanzarlo y se rellena al llegar la respuesta.
   traceSplash(n) {
     document.querySelector(".trSplash")?.remove();
@@ -1651,10 +1662,12 @@ class Panel {
       else body = `<p class="trSt whyhelp">❌ Sin respuesta: ${esc(tr.why || "")}${tr.ms ? ` (${fmtMs(tr.ms)})` : ""}</p>`;
       box.innerHTML = `<button class="small bwClose" style="float:right" title="Cerrar">✕</button>
         <h3>🧭 Traceroute a ${esc(this.nodeName(n.num))}</h3>${body}
-        <p class="btns"><button class="small primary trAgain" ${tr?.pending ? "disabled" : ""}>🔁 Repetir</button> <button class="small trNode">Ficha de ${esc(this.nodeName(n.num))}</button> <button class="small trClose">Cerrar</button></p>`;
+        <p class="btns"><button class="small primary trAgain" ${tr?.pending ? "disabled" : ""}>🔁 Repetir</button> ${tr?.ok && tr.goN ? `<button class="small trMap">🗺️ Ver en el mapa</button> ` : ""}<button class="small trNode">Ficha de ${esc(this.nodeName(n.num))}</button> <button class="small trClose">Cerrar</button></p>`;
       box.querySelector(".bwClose").onclick = close;
       box.querySelector(".trClose").onclick = close;
       box.querySelector(".trNode").onclick = () => { close(); this.showNode(n.num); };
+      const tm = box.querySelector(".trMap");
+      if (tm) tm.onclick = () => { close(); this.routeOnMap(n); };
       box.querySelector(".trAgain").onclick = () => { close(); this.probe(n, "trace"); };
       box.querySelectorAll(".nlink").forEach((a) => (a.onclick = () => { close(); this.showNode(Number(a.dataset.num)); }));
     };

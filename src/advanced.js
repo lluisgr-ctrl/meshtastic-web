@@ -112,8 +112,63 @@ export function renderMap(ctx) {
       if (a?.lat && b?.lat) ctx.layer.addLayer(L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: "#38c172", weight: 2, opacity: 0.6 }).bindTooltip(`SNR ${nb.snr?.toFixed(1)} dB`));
     }
   }
-  ctx.q("#mapInfo").textContent = pts.length ? `${pts.length} nodos con posición` : "Ningún nodo ha enviado su posición todavía.";
+  // Dónde estoy (GPS del móvil/ordenador), si se ha pedido con 📍.
+  if (ctx.meLoc) {
+    const { lat, lon, acc } = ctx.meLoc;
+    ctx.layer.addLayer(L.circle([lat, lon], { radius: acc || 30, color: "#3b82f6", weight: 1, fillOpacity: 0.12 }));
+    ctx.layer.addLayer(L.marker([lat, lon], { icon: L.divIcon({ className: "", html: '<div class="meDot"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindTooltip(`Estás aquí (±${Math.round(acc || 0)} m)`));
+  }
+  // Ruta del traceroute: ida (naranja, continua) y vuelta (azul, discontinua). Los nodos sin posición se saltan.
+  let info = pts.length ? `${pts.length} nodos con posición` : "Ningún nodo ha enviado su posición todavía.";
+  const R = ctx.mapRoute;
+  ctx.q(".btnRouteOff").hidden = !R;
+  if (R) {
+    const where = (num) => { const n = s.nodes.get(num); return n?.lat ? [n.lat, n.lon] : num === s.myNum && ctx.meLoc ? [ctx.meLoc.lat, ctx.meLoc.lon] : null; };
+    const draw = (nums, snrs, opt, off) => {
+      let miss = 0, prev = null, prevI = -1;
+      nums.forEach((num, i) => {
+        const p = where(num);
+        if (!p) { miss++; return; }
+        if (prev) {
+          const q = off ? [p[0] + off, p[1] + off] : p, pp = off ? [prev[0] + off, prev[1] + off] : prev;
+          const skipped = i - prevI > 1;
+          const line = L.polyline([pp, q], { ...opt, dashArray: skipped ? "2 8" : opt.dashArray }).addTo(ctx.layer);
+          const snr = snrs?.[i - 1];
+          line.bindTooltip((skipped ? "Pasa por nodos sin posición · " : "") + (snr != null ? `SNR ${snr.toFixed(1)} dB` : "SNR ?"));
+        }
+        prev = p; prevI = i;
+        if (!fit.some((f) => f[0] === p[0] && f[1] === p[1])) fit.push(p);
+      });
+      return miss;
+    };
+    const fit = [];
+    const m1 = draw(R.go, R.snrTo, { color: "#f59e0b", weight: 7, opacity: 0.8 }, 0);
+    const m2 = R.back ? draw(R.back, R.snrBack, { color: "#60a5fa", weight: 3, opacity: 1, dashArray: "8 6" }, 0) : 0;
+    const name = ctx.nodeName(R.to);
+    info = `🧭 Ruta a ${name}: ${R.go.length - 1} tramo${R.go.length === 2 ? "" : "s"} (🟧 ida${R.back ? ", 🟦 vuelta" : ""})` + (m1 + m2 ? ` · ${m1 + m2} sin posición` : "");
+    if (!ctx.map._fitted && fit.length) { fit.length > 1 ? ctx.map.fitBounds(fit, { padding: [50, 50], maxZoom: 14 }) : ctx.map.setView(fit[0], 13); ctx.map._fitted = true; }
+  }
+  ctx.q("#mapInfo").textContent = info;
   if (pts.length && !ctx.map._fitted) { ctx.map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 }); ctx.map._fitted = true; }
+}
+// 📍 Yo: posición del móvil/ordenador (no la de la radio) y la sigue mientras el mapa está abierto.
+export function locateMe(ctx) {
+  if (!navigator.geolocation) return ctx.toast("Este navegador no da la ubicación");
+  if (!ctx.map) return;
+  if (ctx.meWatch != null) { // segundo toque: centrar
+    if (ctx.meLoc) ctx.map.setView([ctx.meLoc.lat, ctx.meLoc.lon], Math.max(ctx.map.getZoom(), 14));
+    return;
+  }
+  ctx.toast("Buscando tu posición…");
+  let first = true;
+  ctx.meWatch = navigator.geolocation.watchPosition((p) => {
+    ctx.meLoc = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+    if (first) { first = false; ctx.map._fitted = true; ctx.map.setView([ctx.meLoc.lat, ctx.meLoc.lon], 14); }
+    if (ctx.state.tab === "map") renderMap(ctx);
+  }, (e) => {
+    navigator.geolocation.clearWatch(ctx.meWatch); ctx.meWatch = null;
+    ctx.toast(e.code === 1 ? "Sin permiso de ubicación: actívalo en el navegador" : "No se pudo saber tu posición");
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
 }
 export function fitMap(ctx) { if (ctx.map) ctx.map._fitted = false; renderMap(ctx); }
 
