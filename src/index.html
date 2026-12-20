@@ -112,6 +112,8 @@
   .convHead:first-child { padding-top:2px; }
   .convHead { display:flex; align-items:center; gap:6px; }
   .newChat { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; text-transform:none; letter-spacing:0; background:#203041; color:var(--text); }
+  .convs .convHead .newChat, body.easy .convs .convHead .newChat { width:auto; flex:none; white-space:nowrap; min-height:0; font-size:11px; padding:1px 8px; display:inline-block; margin:0 0 0 auto; line-height:18px; font-weight:600; padding:0 6px; }
+  .convs .convHead { padding-right:2px; min-width:0; }
   .convEmpty { color:var(--mut); font-size:12px; padding:2px 8px 6px; }
   .pickList { display:flex; flex-direction:column; gap:4px; max-height:60vh; overflow:auto; }
   .pickItem { color:var(--text) !important; border:1px solid var(--line) !important; background:#1a2633 !important; padding:6px 10px !important; }
@@ -230,6 +232,25 @@
   .bleq { font-weight:800; font-size:11px; cursor:help; letter-spacing:-.5px; }
   .bleq.good { color:#22c55e; } .bleq.mid { color:#eab308; } .bleq.bad { color:#ef4444; }
   .emojiBtn { font-size:20px; padding:4px 8px; }
+  /* Responder / reaccionar / copiar */
+  .msg { position:relative; }
+  .msg .mtext { cursor:pointer; }
+  .msg.flash { outline:2px solid var(--acc); }
+  .msg .quote { font-size:12px; opacity:.85; border-left:3px solid var(--acc); padding:2px 6px; margin:2px 0 3px; background:rgba(127,127,127,.12); border-radius:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .msg .reacts { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; }
+  .msg .react { font-size:13px; padding:0 6px; border-radius:10px; background:rgba(127,127,127,.18); border:1px solid var(--line); line-height:20px; }
+  .msg .react.me { border-color:var(--acc); }
+  .msgMenu { position:absolute; z-index:30; top:100%; left:0; margin-top:2px; background:var(--card, #1b2430); border:1px solid var(--line); border-radius:10px; padding:4px; box-shadow:0 6px 20px rgba(0,0,0,.5); display:flex; flex-direction:column; gap:2px; min-width:220px; }
+  .msg.mine .msgMenu { left:auto; right:0; }
+  .msgMenu.up { top:auto; bottom:100%; margin:0 0 2px; }
+  .msgMenu .mmReacts { display:flex; gap:0; }
+  .msgMenu .mmReacts button { font-size:21px; padding:2px 4px; background:none; border:0; min-height:0; flex:1; }
+  .msgMenu > button { text-align:left; background:none; border:0; padding:6px 8px; font-size:14px; }
+  .msgMenu button:hover:not(:disabled) { background:rgba(127,127,127,.2); }
+  .replyBar { flex:none; display:flex; align-items:center; gap:6px; padding:4px 10px; font-size:13px; border-top:1px solid var(--line); background:rgba(127,127,127,.1); }
+  .replyBar[hidden] { display:none; }
+  .replyBar span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .replyBar span { border-left:3px solid var(--acc); padding-left:6px; }
   .emojiPop { position:absolute; bottom:100%; left:8px; right:8px; max-width:420px; max-height:260px; overflow:auto; background:var(--card, #1b2430); border:1px solid var(--line); border-radius:10px; padding:6px; display:grid; grid-template-columns:repeat(auto-fill, minmax(38px,1fr)); gap:2px; z-index:20; box-shadow:0 6px 20px rgba(0,0,0,.4); }
   .emojiPop[hidden] { display:none; }
   .emojiPop button { font-size:22px; padding:4px 0; background:none; border:0; cursor:pointer; border-radius:6px; min-height:0; }

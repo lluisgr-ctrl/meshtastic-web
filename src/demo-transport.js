@@ -47,6 +47,15 @@ export class DemoTransport {
       }
       if (p.payloadVariant.case === "decoded" && p.to === this.myNum && p.payloadVariant.value.portnum === 6) setTimeout(() => this._localAdmin(p), 300);
       setTimeout(() => this._ack(p), 700 + Math.random() * 800);
+      // Demo: alguien reacciona 👍 a los textos que mandas (como la app oficial: emoji=1 + replyId).
+      const d = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
+      if (d?.portnum === 1 && !d.emoji) {
+        const n = p.to !== BROADCAST && FAKE_NODES.find((x) => x.num === p.to) || FAKE_NODES[0];
+        setTimeout(() => this._emit({ payloadVariant: { case: "packet", value: {
+          from: n.num, to: p.to === BROADCAST ? BROADCAST : this.myNum, id: rand(), channel: p.channel, rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr, hopStart: 3, hopLimit: 3 - n.hops,
+          payloadVariant: { case: "decoded", value: { portnum: 1, payload: new TextEncoder().encode("👍"), replyId: p.id, emoji: 1 } },
+        } } }), 2500);
+      }
     }
   }
 

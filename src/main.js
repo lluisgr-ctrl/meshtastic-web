@@ -352,6 +352,13 @@ class Panel {
       this.renderSoon();
     });
     ev.onMeshPacket.subscribe((p) => {
+      // Respuestas y reacciones: replyId/emoji van en Data y @meshtastic/core no los pasa al mensaje.
+      const dv = p.payloadVariant?.case === "decoded" ? p.payloadVariant.value : null;
+      if (dv?.portnum === 1 && (dv.replyId || dv.emoji)) {
+        s.pktMeta ||= new Map();
+        s.pktMeta.set(p.id, { replyId: dv.replyId || 0, emoji: dv.emoji || 0 });
+        if (s.pktMeta.size > 200) s.pktMeta.delete(s.pktMeta.keys().next().value);
+      }
       if (!p.from || p.from === s.myNum) return this.renderSoon();
       s.rxInfo ||= new Map();
       s.rxInfo.set(p.id, { snr: p.rxSnr, rssi: p.rxRssi, hops: p.hopStart ? p.hopStart - p.hopLimit : undefined, mqtt: p.viaMqtt, relay: p.relayNode || undefined });
@@ -510,6 +517,19 @@ class Panel {
     if (rx) Object.assign(msg, { snr: rx.snr, rssi: rx.rssi, hops: rx.hops, mqtt: rx.mqtt, relay: rx.relay });
     if (!mine && msg.hops === undefined && s.nodes.get(p.from)?.hops !== undefined) { msg.hops = s.nodes.get(p.from).hops; msg.hopsApprox = true; }
     const key = this.convKey(msg);
+    const meta = s.pktMeta?.get(p.id);
+    if (meta?.replyId) {
+      const target = (s.convs[key] || []).find((x) => x.id === meta.replyId);
+      // Reacción (emoji=1): se pega al mensaje original en vez de ser un mensaje nuevo.
+      if (meta.emoji && target) {
+        const r = ((target.reacts ||= {})[msg.text] ||= []);
+        if (!r.includes(p.from)) r.push(p.from);
+        if (!mine && p.from !== s.myNum && document.hidden) notify(this.nodeName(p.from), msg.text + " a «" + (target.text || "").slice(0, 40) + "»");
+        saveMessages(this);
+        return this.renderSoon();
+      }
+      msg.replyTo = meta.replyId;
+    }
     const list = (s.convs[key] ||= []);
     if (list.some((x) => x.id === msg.id)) return;
     list.push(msg);
@@ -771,18 +791,67 @@ class Panel {
     if (!this.ready()) return this.toast("Conecta una radio primero");
     if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
     input.value = "";
-    return this.sendTextTo(s.current, text);
+    const rep = this.replyTo?.key === s.current ? this.replyTo.id : undefined;
+    this.setReply(null);
+    return this.sendTextTo(s.current, text, rep);
+  }
+
+  // Barra «Respondiendo a …» encima del cuadro de texto.
+  setReply(m) {
+    const s = this.state;
+    this.replyTo = m ? { key: s.current, id: m.id } : null;
+    let bar = this.q(".replyBar");
+    if (!m) { if (bar) bar.hidden = true; return; }
+    if (!bar) {
+      bar = document.createElement("div"); bar.className = "replyBar";
+      this.q(".composer").before(bar);
+    }
+    bar.hidden = false;
+    bar.innerHTML = `<span>↩ Respondiendo a <b>${esc(m.mine ? "ti" : this.nodeName(m.from))}</b>: ${esc((m.text || "").slice(0, 80))}</span><button class="small" title="Cancelar la respuesta">✕</button>`;
+    bar.querySelector("button").onclick = () => this.setReply(null);
+    this.q(".msgInput").focus();
+  }
+
+  // Menú de un mensaje: reaccionar, responder, copiar.
+  msgMenu(m, div) {
+    document.querySelector(".msgMenu")?.remove();
+    const menu = document.createElement("div");
+    menu.className = "msgMenu";
+    const ok = this.ready() && m.id;
+    menu.innerHTML = `<div class="mmReacts">${["👍", "❤️", "😂", "😮", "😢", "🙏", "✅"].map((e) => `<button data-e="${e}" ${ok ? "" : "disabled"}>${e}</button>`).join("")}</div>
+      <button class="mmReply" ${ok ? "" : "disabled"}>↩ Responder</button><button class="mmCopy">📋 Copiar texto</button>`;
+    div.append(menu);
+    // Si el mensaje está en la mitad de abajo, el menú se abre hacia arriba para no salirse.
+    const box = this.q(".messages"), br = box.getBoundingClientRect(), dr = div.getBoundingClientRect();
+    if (dr.bottom + menu.offsetHeight > br.bottom && dr.top - menu.offsetHeight > br.top) menu.classList.add("up");
+    const close = (e) => { if (!e || !menu.contains(e.target)) { menu.remove(); document.removeEventListener("pointerdown", close, true); } };
+    setTimeout(() => document.addEventListener("pointerdown", close, true), 0);
+    menu.querySelectorAll(".mmReacts button").forEach((b) => b.onclick = () => { close(); this.react(m, b.dataset.e); });
+    menu.querySelector(".mmReply").onclick = () => { close(); this.setReply(m); };
+    menu.querySelector(".mmCopy").onclick = async () => {
+      close();
+      try { await navigator.clipboard.writeText(m.text || ""); this.toast("Texto copiado"); } catch { this.toast("No se pudo copiar"); }
+    };
+  }
+
+  // Reacción con emoji al estilo de la app oficial (Data.emoji=1 + replyId).
+  react(m, em) {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    const r = ((m.reacts ||= {})[em] ||= []);
+    if (r.includes(s.myNum)) return this.toast("Ya reaccionaste con " + em);
+    this.sendTextTo(s.current, em, m.id, 1);
   }
 
   // Envía un texto a una conversación (canal "ch:N" o privado "dm:NUM"). Lo usan Enviar y Reenviar.
-  async sendTextTo(key, text) {
+  async sendTextTo(key, text, replyId, emoji) {
     const s = this.state;
     if (!this.ready()) return this.toast("Conecta una radio primero");
     const [type, val] = key.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
     try {
-      const pid = s.device.sendText(text, dest, true, channel);
+      const pid = s.device.sendText(text, dest, true, channel, replyId, emoji);
       const last = (s.convs[key] || []).filter((x) => x.mine).pop();
       if (last?.id) this.addLog(`Mensaje enviado (paquete ${last.id})${type === "dm" ? " a " + this.nodeName(dest) : ""}`);
       const id = await pid;
@@ -1171,9 +1240,36 @@ class Panel {
         head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${hhmm(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + hhmm(m.time) + easyMark)
         : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + hhmm(m.time) + mark) + rxTxt;
+      div.dataset.id = m.id || "";
+      let qd = null;
+      if (m.replyTo) {
+        const t = list.find((x) => x.id === m.replyTo);
+        qd = document.createElement("div");
+        qd.className = "quote";
+        qd.innerHTML = t ? `↩ <b>${esc(t.mine ? "Yo" : this.nodeName(t.from))}</b> ${esc((t.text || "").slice(0, 90))}` : "↩ <i>respuesta a un mensaje que no está aquí</i>";
+        if (t) qd.onclick = () => { const el = box.querySelector(`.msg[data-id="${t.id}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } };
+      }
       const body = document.createElement("div");
+      body.className = "mtext";
       body.textContent = m.text;
       div.append(head, body);
+      if (qd) head.after(qd);
+      if (m.reacts && Object.keys(m.reacts).length) {
+        const rd = document.createElement("div");
+        rd.className = "reacts";
+        for (const [em, who] of Object.entries(m.reacts)) {
+          const c = document.createElement("span");
+          c.className = "react" + (who.includes(s.myNum) ? " me" : "");
+          c.textContent = em + (who.length > 1 ? " " + who.length : "");
+          c.title = who.map((n) => n === s.myNum ? "Tú" : this.nodeName(n)).join(", ");
+          rd.append(c);
+        }
+        div.append(rd);
+      }
+      if (m.text && !m.pos) {
+        body.title = "Toca para reaccionar, responder o copiar";
+        body.onclick = (e) => { if (e.target.closest("button,.nlink,a") || getSelection().toString()) return; this.msgMenu(m, div); };
+      }
       if (m.mine && m.status === "error") { const h = document.createElement("div"); h.className = "whyhelp"; h.textContent = whyHelp(m.why, this.state.current); div.append(h); }
       if (!m.mine) {
         const rb = document.createElement("button");
