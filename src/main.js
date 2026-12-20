@@ -1183,6 +1183,18 @@ class Panel {
   }
 
   // Personas en modo Basic: nombre corto grande, nombre largo debajo, estado claro, ★, Probar y Mensaje.
+  // Avanzado: señal, batería, aparato y rol en una línea pequeña.
+  techLine(n) {
+    const sig = signal(n.snr);
+    const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
+    const parts = [];
+    if (sig) parts.push(`<span class="sig ${sig.cls}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span></span>${snrHtml(n.snr)} ${rssiHtml(n.rssi)}`);
+    if (n.battery) parts.push(n.battery > 100 ? "🔌" : "🔋 " + n.battery + "%");
+    if (hw) parts.push(`📟 ${esc(prettyHw(hw))}`);
+    const role = roleHtml(n.role);
+    return `<div class="etech">${parts.join(" · ")}${role ? " " + role : ""}</div>`;
+  }
+
   renderNodesEasy(nodes) {
     const el = this.q(".nodes");
     for (const n of nodes) {
@@ -1194,7 +1206,7 @@ class Panel {
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
       card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
-        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
+        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
         <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
       card.querySelector(".estar").onclick = () => this.toggleFav(n);
       card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
@@ -1220,47 +1232,7 @@ class Panel {
       bar.querySelector("button").onclick = () => { s.focusNum = null; this.renderAll(); };
       el.append(bar);
     }
-    if (app.mode === "easy") return this.renderNodesEasy(nodes);
-    for (const n of nodes) {
-      const card = document.createElement("div");
-      const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
-      const rc = reach(n);
-      card.className = "node r-" + rc.cls + (fresh ? "" : " stale") + (n.fav ? " fav" : "");
-      const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || (n.hwModel ? "modelo nº " + n.hwModel : "");
-      const sig = signal(n.snr);
-      const hop = n.viaMqtt ? `<span class="hop mqtt" title="Llega por internet (MQTT)">MQTT</span>`
-        : n.hops !== undefined ? `<span class="hop h${Math.min(n.hops, 3)}" title="Saltos">${n.hops === 0 ? "Directo" : n.hops + (n.hops === 1 ? " salto" : " saltos")}</span>` : `<span class="hop">? saltos</span>`;
-      const sigHtml = sig ? `<span class="sig ${sig.cls}" title="Señal ${sig.label.toLowerCase()}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span></span>${snrHtml(n.snr)}${rssiHtml(n.rssi)}` : `<span class="sig">señal —</span>`;
-      card.innerHTML = `<div class="nmain"><div class="nrow"><span class="avatar ${fresh ? "fresh" : ""}">${esc(n.shortName || "?")}</span>
-        <div class="ninfo"><b><button class="star ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.longName || hexId(n.num))}</b><small><span class="reach ${rc.cls}" title="${esc(rc.title)}">${rc.label}</span> · ${n.lastHeard ? ago(n.lastHeard) : "sin datos"}${n.battery ? " · 🔋 " + (n.battery > 100 ? "USB" : n.battery + "%") : ""}</small></div></div>
-        <div class="linkq">${hop}${sigHtml}</div>
-        <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut adv">${hexId(n.num)}</span>
-</div></div>`;
-      card.querySelector(".star").onclick = () => this.toggleFav(n);
-      card.querySelector(".nrow").addEventListener("click", (e) => { if (!e.target.closest("button,a")) this.nodeSheet(n.num); });
-      const actions = document.createElement("div");
-      actions.className = "nact";
-      const sub = document.createElement("div");
-      sub.className = "nsub";
-      const msgBtn = btn("💬 Mensaje", () => this.openConv("dm:" + n.num));
-      msgBtn.className = "msgbtn";
-      actions.append(msgBtn);
-      sub.append(tbtn("Ping", "Comprobar si responde y cuánto tarda (no se ve como mensaje)", () => this.probe(n, "ping")));
-      sub.append(tbtn("Traceroute", "Ver por qué nodos pasa la señal", () => this.probe(n, "trace")));
-      sub.append(tbtn("Posición", "Pedir su posición", () => this.probe(n, "pos")));
-      actions.append(sub);
-      actions.insertAdjacentHTML("beforeend", resHtml(n));
-      if (n.lat) actions.insertAdjacentHTML("beforeend", `<div class="posline">📍 <a target="_blank" rel="noopener" title="Ver en el mapa${n.alt ? " · altitud " + n.alt + " m" : ""}" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a></div>`);
-      const sub2 = document.createElement("div");
-      sub2.className = "nsub";
-      if (app.mode === "advanced") {
-        actions.append(sub2);
-        sub2.append(tbtn("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada")));
-        sub2.append(tbtn("🗑️ Olvidar", "Olvidar este nodo", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); this.renderSoon(); }, "Nodo eliminado")));
-      }
-      card.append(actions);
-      el.append(card);
-    }
+    this.renderNodesEasy(nodes); // misma ficha compacta en Básico y Avanzado (Avanzado añade una línea técnica)
   }
 
   // Apagar / encender la emisión LoRa (txEnabled). Útil para cambiar la antena sin riesgo.
