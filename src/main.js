@@ -1510,6 +1510,7 @@ class Panel {
       signal: (a, b) => (b.snr ?? -99) - (a.snr ?? -99),
       hops: (a, b) => (a.hops ?? 99) - (b.hops ?? 99),
       name: (a, b) => (a.longName || "~").localeCompare(b.longName || "~"),
+      dist: (a, b) => (this.distOf(a) ?? 1e9) - (this.distOf(b) ?? 1e9),
     }[sort];
     // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
     const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
@@ -1521,11 +1522,20 @@ class Panel {
 
   // Personas en modo Basic: nombre corto grande, nombre largo debajo, estado claro, ★, Probar y Mensaje.
   // Avanzado: señal, batería, aparato y rol en una línea pequeña.
+  // Distancia (km) de mi radio al nodo; si mi radio no tiene posición, desde el GPS del móvil.
+  distOf(n) {
+    if (!n.lat) return null;
+    const me = this.state.nodes.get(this.state.myNum), o = me?.lat ? me : this.meLoc;
+    return o?.lat ? distKm(o.lat, o.lon, n.lat, n.lon) : null;
+  }
+
   techLine(n) {
     const sig = signal(n.snr);
     const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
     const parts = [];
     if (sig) parts.push(`<span class="sig ${sig.cls}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span></span>${snrHtml(n.snr)} ${rssiHtml(n.rssi)}`);
+    const d = this.distOf(n);
+    if (d != null) parts.push(`📏 ${fmtKm(d)}`);
     if (hw) parts.push(`📟 ${esc(prettyHw(hw))}`);
     const role = roleHtml(n.role);
     return `<div class="etech">${parts.join(" · ")}${role ? " " + role : ""}</div>`;

@@ -20,6 +20,7 @@
   body.light .nsTable a, body.light a { color:#1d4ed8; }
   body.light .role { color:#334155; } body.light .role.rrouter { background:#ede9fe; color:#5b21b6; } body.light .role.rmute { background:#e5e7eb; color:#4b5563; }
   body.light .status { color:#fff; } body.light .status.ok { background:#15803d; } body.light .status.busy { background:#b45309; } body.light .status.off { background:#64748b; } body.light .role.rsensor, body.light .qwarn { background:#fef3c7; color:#854d0e; } body.light .role.rtrack { background:#cffafe; color:#155e75; }
+  @media (max-width:420px) { header.top h1 .appName { display:none; } header.top h1 { flex:1; } }
   #btnTheme { font-size:24px; line-height:18px; padding-top:2px; padding-bottom:2px; }
   body.light .bwOverlay { background:rgba(15,23,32,.35); }
   body.light .bars i { background:#cbd5e1; } body.light .ra-lbl.lo { color:#a16207; } body.light .ra-box.obey { border-color:#d97706; }
@@ -556,7 +557,7 @@
 </head>
 <body>
 <header class="top">
-  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v__VERSION__</small></h1>
+  <h1>📡<span class="appName"> Mesh LoRa</span> <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v__VERSION__</small></h1>
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲<span class="lbl"> Instalar app</span></button>
   <button id="btnHelp" class="small" title="Guía rápida de la app">❓</button>
   <button id="btnTheme" class="small" title="Cambiar entre tema oscuro y claro (para el sol)">◐</button>
@@ -639,7 +640,7 @@
           <option value="1">👁 1 h</option><option value="2">👁 2 h</option><option value="24">👁 24 h</option><option value="0">👁 Todos</option><option value="fav">★ Fav</option><option value="new">🆕 Nuevos</option>
         </select>
         <select class="nodeSort" title="Ordenar por">
-          <option value="recent">↕ Rec.</option><option value="signal">↕ Señal</option><option value="hops">↕ Saltos</option><option value="name">↕ Nombre</option>
+          <option value="recent">↕ Rec.</option><option value="signal">↕ Señal</option><option value="hops">↕ Saltos</option><option value="name">↕ Nombre</option><option value="dist">↕ Distancia</option>
         </select>
         <span class="nodeShown mut"></span>
         <button class="small nodeRefresh" title="Vuelve a pedir a la radio la lista completa de nodos">🔄</button>
