@@ -598,9 +598,62 @@ class Panel {
   showNode(num) {
     nodePreview(null);
     if (!this.state.nodes.has(num)) return this.toast("No tengo ese nodo en la lista");
-    this.state.focusNum = num;
-    this.setTab("nodes");
-    this.renderAll();
+    this.nodeSheet(num);
+  }
+
+  // Ficha única de un nodo (Básico y Avanzado): datos, resultados de pruebas y todas las acciones.
+  nodeSheet(num) {
+    document.querySelector(".nodeSheet")?.remove();
+    const ov = document.createElement("div");
+    ov.className = "bwOverlay nodeSheet";
+    ov.innerHTML = `<div class="bwBox nsBox"></div>`;
+    document.body.append(ov);
+    this.sheetNum = num;
+    const close = () => { ov.remove(); this.sheetNum = null; document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => e.key === "Escape" && close();
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".nsClose")) close(); });
+    ov.close = close;
+    this.drawSheet();
+  }
+
+  drawSheet() {
+    const ov = document.querySelector(".nodeSheet");
+    if (!ov || this.sheetNum == null) return;
+    const s = this.state, n = s.nodes.get(this.sheetNum);
+    if (!n) return ov.close();
+    const box = ov.querySelector(".nsBox"), rc = reach(n);
+    const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
+    const me = s.nodes.get(s.myNum);
+    const km = n.lat && me?.lat ? distKm(me.lat, me.lon, n.lat, n.lon) : null;
+    const hops = n.viaMqtt ? "🌐 por internet (MQTT)" : n.hops === undefined ? "saltos desconocidos" : n.hops === 0 ? "🐇 0 · te oye directo" : `🐇 ${n.hops} · pasa por ${n.hops} radio${n.hops === 1 ? "" : "s"}`;
+    const row = (k, v) => (v ? `<tr><th>${k}</th><td>${v}</td></tr>` : "");
+    box.innerHTML = `<div class="nsHead"><span class="avatar">${esc(n.shortName || "?")}</span><div class="nsName"><b>${esc(n.shortName || hexId(n.num))}</b><span>${esc(n.longName || "")}</span></div>
+      <button class="nsFav ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button><button class="small nsClose" title="Cerrar">✕</button></div>
+      <div class="nsState"><span class="reach ${rc.cls}" title="${esc(rc.title || "")}">${rc.label}</span>${n.lastHeard ? " · oído " + ago(n.lastHeard) : ""}</div>
+      <table class="nsTable">
+        ${row("Camino", hops)}
+        ${row("Señal", n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : "")}
+        ${row("Batería", n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") : "")}
+        ${row("Distancia", km != null ? (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0) + " km") : "")}
+        ${row("Posición", n.lat ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : "")}
+        ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
+        ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
+      </table>
+      <div class="nsBtns"></div><div class="nsRes">${resHtml(n)}</div>`;
+    const bt = box.querySelector(".nsBtns");
+    const add = (label, title, fn, cls) => { const b = document.createElement("button"); b.className = "small" + (cls ? " " + cls : ""); b.textContent = label; b.title = title; b.onclick = fn; bt.append(b); };
+    add("💬 Mensaje", "Enviarle un mensaje privado", () => { ov.close(); this.openConv("dm:" + n.num); }, "msgbtn");
+    add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
+    add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
+    add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
+    if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.setTab("map"); });
+    if (app.mode === "advanced") {
+      add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
+      add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
+    }
+    box.querySelector(".nsFav").onclick = () => { this.toggleFav(n); setTimeout(() => this.drawSheet(), 50); };
+    box.querySelector(".nsRes").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.nodeSheet(Number(t.dataset.num)); });
   }
 
   // Último repetidor de un paquete: el firmware 2.6+ solo da el último byte de su ID.
@@ -918,6 +971,7 @@ class Panel {
     this.q('.tabs [data-tab="nodes"]').title = others.length ? `${act} activos (oídos en las últimas 2 horas) de ${others.length} en total` : "";
     this.renderConvs(); this.renderChat();
     if (s.tab === "nodes") this.renderNodes();
+    if (this.sheetNum != null) this.drawSheet();
     if (s.tab === "radio") this.renderRadio();
     if (s.tab === "map") Adv.renderMap(this);
     if (app.mode === "advanced") {
@@ -1141,24 +1195,12 @@ class Panel {
       card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
         <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
-        <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Más datos y pruebas de este nodo">${this.eOpen?.has(n.num) ? "▲<span class=\"bl\"> Menos</span>" : "⋯<span class=\"bl\"> Más</span>"}</button></div>`;
-      // Ficha ampliada (lo que antes era el modo Simple): señal, modelo, traceroute y posición.
-      if (this.eOpen?.has(n.num)) {
-        const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
-        const more = document.createElement("div");
-        more.className = "emore";
-        more.innerHTML = `<div>${n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : '<span class="mut">Sin datos de señal</span>'}${hw ? ` · ${esc(hw)}` : ""} · <span class="mut">${hexId(n.num)}</span></div>`;
-        const b = document.createElement("div");
-        b.className = "btns";
-        b.append(tbtn("🧭 Traceroute", "Ver por qué nodos pasa la señal", () => this.probe(n, "trace")), tbtn("📍 Posición", "Pedir su posición", () => this.probe(n, "pos")));
-        more.append(b);
-        more.insertAdjacentHTML("beforeend", resHtml(n));
-        card.querySelector(".emain").append(more);
-      }
+        <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
       card.querySelector(".estar").onclick = () => this.toggleFav(n);
       card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
       card.querySelector(".etestbtn").onclick = () => this.probe(n, "ping");
-      card.querySelector(".emorebtn").onclick = () => { const o = (this.eOpen ||= new Set()); o.has(n.num) ? o.delete(n.num) : o.add(n.num); this.renderNodes(); };
+      card.querySelector(".emorebtn").onclick = () => this.nodeSheet(n.num);
+      card.querySelector(".emain").addEventListener("click", (e) => { if (!e.target.closest("button")) this.nodeSheet(n.num); });
       const mb = card.querySelector(".emap");
       if (mb) mb.onclick = () => { this.mapFocus = n.num; this.setTab("map"); };
       el.append(card);
@@ -1195,6 +1237,7 @@ class Panel {
         <div class="ndet"><span class="hwm" title="Modelo de aparato">📟 ${hw ? esc(prettyHw(hw)) : "modelo ?"}</span>${roleHtml(n.role)} <span class="mut adv">${hexId(n.num)}</span>
 </div></div>`;
       card.querySelector(".star").onclick = () => this.toggleFav(n);
+      card.querySelector(".nrow").addEventListener("click", (e) => { if (!e.target.closest("button,a")) this.nodeSheet(n.num); });
       const actions = document.createElement("div");
       actions.className = "nact";
       const sub = document.createElement("div");
