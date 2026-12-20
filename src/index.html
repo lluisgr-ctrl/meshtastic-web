@@ -101,6 +101,13 @@
   .moreMenu[hidden] { display:none; }
 
   .nfBtn { display:none; flex:none; }
+  .convHead { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); padding:8px 8px 3px; font-weight:600; }
+  .convHead:first-child { padding-top:2px; }
+  .conv { justify-content:flex-start !important; gap:6px !important; }
+  .conv .cmain { flex:1; }
+  .cico { flex:none; display:inline-grid; place-items:center; width:22px; height:22px; font-size:10px; font-weight:700; color:#06140c; overflow:hidden; }
+  .cico.ch { background:#38c172; border-radius:6px; font-size:14px; }
+  .cico.dm { background:#5aa9e6; border-radius:50%; font-size:8px; letter-spacing:-.02em; }
   .conv .cmain { display:flex; flex-direction:column; min-width:0; overflow:hidden; }
   .conv .clabel { overflow:hidden; text-overflow:ellipsis; }
   .conv .cprev, .conv .ctime, .backConv { display:none; }
@@ -384,6 +391,9 @@
     .conv { flex:none; border-radius:0; border:0; border-bottom:1px solid var(--line); padding:10px 12px; color:var(--text); font-size:15px; }
     .conv.on { background:transparent; border-color:var(--line); font-weight:400; }
     .conv .clabel { font-weight:700; }
+    .convHead { font-size:12px; padding:12px 12px 4px; border-bottom:1px solid var(--line); }
+    .conv { gap:10px; }
+    .cico { width:40px; height:40px; font-size:12px; } .cico.ch { font-size:22px; border-radius:10px; } .cico.dm { font-size:12px; }
     .conv .cprev { display:block; color:var(--mut); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .conv .ctime { display:block; color:var(--mut); font-size:11px; }
     body.easy .convs button { font-size:17px; padding:11px 12px; }

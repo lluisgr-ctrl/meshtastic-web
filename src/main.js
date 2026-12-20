@@ -1015,16 +1015,25 @@ class Panel {
     this.renderChatBadge();
     const el = this.q(".convs");
     el.innerHTML = "";
-    for (const c of this.convList()) {
+    // Canales arriba y contactos (privados) debajo, cada grupo con su título; dentro, el más reciente primero.
+    const all = this.convList(), groups = [["Canales", all.filter((c) => c.key.startsWith("ch:"))], ["Contactos", all.filter((c) => c.key.startsWith("dm:"))]];
+    for (const [title, list] of groups) {
+      if (!list.length) continue;
+      const h = document.createElement("div"); h.className = "convHead"; h.textContent = title; el.append(h);
+    for (const c of list) {
       const b = document.createElement("button");
       b.className = "conv" + (c.key === this.state.current ? " on" : "");
       const last = (this.state.convs[c.key] || []).at(-1);
       const prev = last ? (last.mine ? "Tú: " : c.key.startsWith("ch:") ? this.shortName(last.from) + ": " : "") + (last.text || (last.pos ? "📍 posición" : "")) : "Sin mensajes";
       const u = this.state.unread[c.key];
-      b.innerHTML = `<span class="cmain"><span class="clabel">${esc(c.label)}</span><span class="cprev">${esc(prev)}</span></span><span class="cside">${last ? `<span class="ctime">${esc(fmtTime(last.time))}</span>` : ""}${u ? `<span class="badge">${u}</span>` : ""}</span>`;
+      const isCh = c.key.startsWith("ch:"), name = c.label.replace(/^[#@] /, "");
+      const ico = isCh ? `<span class="cico ch" title="Canal (grupo)">#</span>` : `<span class="cico dm" title="Contacto (privado)">${esc(name.slice(0, 4))}</span>`;
+      b.classList.add(isCh ? "isch" : "isdm");
+      b.innerHTML = `${ico}<span class="cmain"><span class="clabel">${esc(name)}</span><span class="cprev">${esc(prev)}</span></span><span class="cside">${last ? `<span class="ctime">${esc(fmtTime(last.time))}</span>` : ""}${u ? `<span class="badge">${u}</span>` : ""}</span>`;
       if (c.title) b.title = c.title;
       b.onclick = () => this.openConv(c.key);
       el.append(b);
+    }
     }
   }
 
