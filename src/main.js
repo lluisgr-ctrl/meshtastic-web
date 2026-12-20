@@ -1343,7 +1343,20 @@ class Panel {
     ]);
     const txb = this.q(".btnTx");
     if (txb) { const off = l?.txEnabled === false; txb.textContent = off ? "📡 Activar emisión (TX)" : "📴 Apagar emisión (TX)"; txb.className = "btnTx small " + (off ? "primary" : "danger"); txb.hidden = !s.device; }
-    this.q(".radioInfo").innerHTML = G.map(([t, rows]) => `<tr class="rsec"><th colspan="2">${t}</th></tr>` + rows.map(([k, v, tip]) => `<tr${tip ? ` title="${esc(tip)}"` : ""}><th>${k}</th><td>${esc(String(v ?? "—"))}</td></tr>`).join("")).join("");
+    // Resumen de un vistazo (lo que más se mira) y, debajo, una tarjeta por tema. En Básico, solo lo esencial.
+    const cu = st.channelUtilization ?? m.channelUtilization, tx = st.airUtilTx ?? m.airUtilTx;
+    const tiles = [
+      [bat ? (bat > 100 ? "🔌 USB" : "🔋 " + bat + " %") : null, "Batería", bat && bat <= 20 ? "bad" : bat && bat <= 40 ? "warn" : ""],
+      [cu != null ? "📡 " + cu.toFixed(0) + " %" : null, "Uso del canal", cu > 40 ? "bad" : cu > 25 ? "warn" : ""],
+      [tx != null ? "⬆️ " + tx.toFixed(1) + " %" : null, "Mi tiempo TX", tx > 8 ? "warn" : ""],
+      [st.numTotalNodes ? `👥 ${st.numOnlineNodes}/${st.numTotalNodes}` : null, "Nodos activos"],
+      [fq ? "📻 " + fq.toFixed(3) : null, l ? loraText(l) : "MHz"],
+      [l && l.txEnabled === false ? "⚠️ NO emite" : null, "Transmisión", "bad"],
+      [st.uptimeSeconds || m.uptimeSeconds ? "⏱ " + dur(st.uptimeSeconds || m.uptimeSeconds) : null, "Encendida"],
+    ].filter((t) => t[0]);
+    this.q(".radioSum").innerHTML = tiles.map(([v, k, c]) => `<div class="rtile ${c || ""}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
+    const EASY = new Set(["📟 Identidad", "📶 Canales", "📍 Posición"]);
+    this.q(".radioInfo").innerHTML = (s.device ? "" : `<p class="mut">Conecta una radio para ver su estado.</p>`) + G.filter(([t]) => app.mode === "advanced" || EASY.has(t)).map(([t, rows]) => `<div class="rcard"><h4>${t}</h4><dl>` + rows.map(([k, v, tip]) => `<dt${tip ? ` title="${esc(tip)}"` : ""}>${k}</dt><dd${tip ? ` title="${esc(tip)}"` : ""}>${esc(String(v ?? "—"))}</dd>`).join("") + `</dl></div>`).join("");
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }
 

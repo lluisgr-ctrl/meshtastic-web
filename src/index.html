@@ -269,7 +269,18 @@
   /* Radio */
   table { border-collapse:collapse; width:100%; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); } th { color:var(--mut); font-weight:500; }
-  .radioInfo th { width:118px; font-weight:500; color:var(--mut); } .radioInfo td,.radioInfo th{padding:2px 6px;vertical-align:top} @media (max-width:600px){.radioInfo th{width:96px}} .radioInfo tr.rsec th{color:var(--text);font-weight:700;padding-top:9px;border-bottom:1px solid var(--line,#333)}
+  /* Radio: resumen en fichas y datos en tarjetas compactas. */
+  .radioSum { display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:6px; margin:4px 0 8px; }
+  .rtile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 9px; min-width:0; }
+  .rtile b { display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rtile span { color:var(--mut); font-size:11px; }
+  .rtile.warn b { color:var(--warn); } .rtile.bad b { color:var(--err); }
+  @media (max-width:640px) { .radioSum { grid-template-columns:repeat(3, minmax(0,1fr)); gap:4px; } .rtile { padding:4px 6px; } .rtile b { font-size:13px; } .rtile span { font-size:10px; } }
+  .radioInfo { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap:8px; align-items:start; }
+  .rcard { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 10px; min-width:0; }
+  .rcard h4 { margin:0 0 4px; font-size:13px; }
+  .rcard dl { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:0; font-size:13px; }
+  .rcard dt { color:var(--mut); white-space:nowrap; } .rcard dd { margin:0; min-width:0; overflow-wrap:anywhere; }
   .log { background:#0a1017; border:1px solid var(--line); border-radius:8px; padding:10px; font:12px ui-monospace, monospace; white-space:pre-wrap; max-height:260px; overflow:auto; }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
 
@@ -547,7 +558,8 @@
 
     <section class="view scroll" data-view="radio" hidden>
       <details class="rgrp" open><summary>📟 Estado de la radio</summary>
-        <table class="radioInfo"></table>
+        <div class="radioSum"></div>
+        <div class="radioInfo"></div>
         <p class="btns"><button class="btnTx small danger" hidden title="Deja la radio solo escuchando (sin emitir). Útil para cambiar la antena.">📴 Apagar emisión (TX)</button>
           <button class="btnNotif small">🔔 Activar notificaciones</button>
           <button class="btnAviso small adv" title="Configura un pulsador conectado a esta radio para enviar un aviso al canal principal">🔘 Botón de aviso</button></p>
@@ -555,14 +567,14 @@
       <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>
         <div class="xrow"><button class="btnQr small primary">📷 Leer un QR</button><span>Escanea el QR de canales (o de un contacto) de la app oficial o de otra radio y eliges qué añadir.</span></div>
       </details>
-      <details class="rgrp" open><summary>📤 Guardar en un archivo</summary>
+      <details class="rgrp"><summary>📤 Guardar en un archivo</summary>
         <p class="mut small xnote">Descarga un archivo al móvil/PC con el nombre de la radio. Lleva claves: guárdalo en un sitio seguro.</p>
         <div class="xrow"><button class="small" data-exp="json">💾 Todo</button><span><b>Copia de seguridad completa</b> de esta radio: ajustes, canales con contraseñas, claves, módulos… Para recuperarla si algo va mal o clonarla en otra radio.</span></div>
         <div class="xrow"><button class="small" data-exp="canales">📻 Canales</button><span><b>Solo los canales</b> con sus contraseñas. Para pasarlos a otra radio o a un compañero.</span></div>
         <div class="xrow"><button class="small" data-exp="favoritos">⭐ Favoritos</button><span><b>Solo tu lista de favoritos</b> (y esta radio). Para tenerlos también en otra radio.</span></div>
         <div class="xrow"><button class="small" data-exp="cfg">📲 Para la app oficial</button><span>La copia completa en el formato de la <b>app oficial de Meshtastic</b> (.cfg). Se carga allí en Configuración de radio › Importar configuración.</span></div>
       </details>
-      <details class="rgrp" open><summary>📥 Cargar desde un archivo</summary>
+      <details class="rgrp"><summary>📥 Cargar desde un archivo</summary>
         <div class="xrow"><button class="btnImpAny small primary">📂 Elegir archivo…</button><span>Sirve <b>cualquiera de los de arriba</b> o un .cfg de la app oficial. La app reconoce qué es y, <b>antes de cambiar nada</b>, te enseña lo que contiene para que elijas.</span></div>
         <div class="xrow"><button class="btnImpChats small">💬 Chats de la app oficial</button><span>Trae a esta app los <b>mensajes</b> guardados en la app oficial (allí: Ajustes › Copia de seguridad de la base de datos, archivo .db). No cambia nada en la radio.</span></div>
         <input type="file" class="anyFile" hidden>
