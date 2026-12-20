@@ -345,7 +345,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
-      if (st === 7) { this.loadFirstSeen(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
+      if (st === 7) { this.loadFirstSeen(); this.loadSig(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -425,6 +425,13 @@ class Panel {
       node.lastHeard = Date.now(); node.live = true;
       if (s.badClock && p.rxTime > 1e5 && p.rxTime * 1000 < Date.UTC(2023, 0, 1)) s.clockOffset = Date.now() - p.rxTime * 1000;
       if (p.rxSnr) node.snr = p.rxSnr;
+      // Historial de señal: solo paquetes que llegan directos (con saltos, el SNR es del último repetidor).
+      if ((p.rxSnr || p.rxRssi) && !p.viaMqtt && (!p.hopStart || p.hopStart === p.hopLimit)) {
+        const h = (node.sigH ||= []);
+        h.push([Date.now(), p.rxSnr || 0, p.rxRssi || 0]);
+        if (h.length > 150) h.splice(0, h.length - 150);
+        this.saveSigSoon();
+      }
       if (p.rxRssi) node.rssi = p.rxRssi;
       if (p.hopStart) node.hops = p.hopStart - p.hopLimit;
       this.renderSoon();
@@ -724,6 +731,7 @@ class Panel {
       <table class="nsTable">
         ${row("Camino", hops)}
         ${row("Señal", n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : "")}
+        ${row("Historial", this.sigChart(n))}
         ${row("Batería", (n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") + (n.voltage ? " · " + n.voltage.toFixed(2) + " V" : "") : n.batq?.pending ? "⏳ pidiendo…" : '<span class="mut">sin dato</span>') + ` <button class="tiny nsBat" title="Pedirle ahora su batería">${n.battery ? "🔄" : "🔋 Pedir"}</button>`)}
         ${row("Distancia", km != null ? fmtKm(km) + " · " + bearingTxt(me.lat, me.lon, n.lat, n.lon) + (this.meLoc ? ' <small class="mut">de tu radio</small>' : "") : "")}
         ${row("", n.lat && this.meLoc ? `${fmtKm(distKm(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon))} · ${bearingTxt(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon)} <small class="mut" title="Calculado con la ubicación del móvil u ordenador">de ti</small>` : "")}
@@ -1539,6 +1547,39 @@ class Panel {
 
   // Personas en modo Basic: nombre corto grande, nombre largo debajo, estado claro, ★, Probar y Mensaje.
   // Avanzado: señal, batería, aparato y rol en una línea pequeña.
+  // El historial de señal se guarda por radio (LS mesh.sig.<myNum>), como mucho cada 30 s.
+  saveSigSoon() {
+    if (this._sigT) return;
+    this._sigT = setTimeout(() => {
+      this._sigT = null;
+      const s = this.state, out = {};
+      for (const n of s.nodes.values()) if (n.sigH?.length) out[n.num] = n.sigH.filter((x) => Date.now() - x[0] < 7 * 864e5);
+      try { localStorage.setItem("mesh.sig." + s.myNum, JSON.stringify(out)); } catch {}
+    }, 30000);
+  }
+  loadSig() {
+    const s = this.state;
+    if (this._sigLoaded === s.myNum) return;
+    this._sigLoaded = s.myNum;
+    let d = {}; try { d = JSON.parse(localStorage.getItem("mesh.sig." + s.myNum) || "{}"); } catch {}
+    for (const [num, h] of Object.entries(d)) { const n = this.getNode(Number(num)); n.sigH = [...h, ...(n.sigH || [])].slice(-150); }
+  }
+
+  // Gráfica de SNR de un nodo (paquetes directos): puntos de color por calidad y línea de 0 dB.
+  sigChart(n) {
+    const h = (n.sigH || []).filter((x) => x[1]);
+    if (h.length < 2) return h.length ? '<span class="mut">1 lectura; hacen falta más</span>' : "";
+    const W = 300, H = 60, t0 = h[0][0], t1 = h.at(-1)[0] || t0 + 1;
+    const vals = h.map((x) => x[1]), lo = Math.min(-15, ...vals), hi = Math.max(10, ...vals);
+    const X = (t) => 4 + ((t - t0) / Math.max(1, t1 - t0)) * (W - 8), Y = (v) => 4 + (1 - (v - lo) / (hi - lo)) * (H - 8);
+    const col = (v) => (v >= 0 ? "#22c55e" : v >= -7 ? "#eab308" : "#ef4444");
+    const line = h.map((x, i) => `${i ? "L" : "M"}${X(x[0]).toFixed(1)},${Y(x[1]).toFixed(1)}`).join("");
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const span = t1 - t0, spanTxt = span < 3600e3 ? Math.max(1, Math.round(span / 60e3)) + " min" : span < 864e5 ? Math.round(span / 3600e3) + " h" : Math.round(span / 864e5) + " d";
+    return `<svg class="sigChart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" class="zero"/><path d="${line}" class="ln"/>${h.map((x) => `<circle cx="${X(x[0]).toFixed(1)}" cy="${Y(x[1]).toFixed(1)}" r="2.2" fill="${col(x[1])}"/>`).join("")}</svg>
+      <small class="mut">${h.length} lecturas directas en ${spanTxt} · media ${avg.toFixed(1)} dB (mín ${Math.min(...vals).toFixed(1)}, máx ${Math.max(...vals).toFixed(1)})</small>`;
+  }
+
   // Distancia (km) de mi radio al nodo; si mi radio no tiene posición, desde el GPS del móvil.
   distOf(n) {
     if (!n.lat) return null;
