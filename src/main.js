@@ -601,7 +601,12 @@ class Panel {
     // (en el móvil solo se ve una) o la app en segundo plano / pantalla apagada.
     const seeing = s.tab === "chat" && s.current === key && this.inFocus();
     if (!mine && !seeing) { s.unread[key] = (s.unread[key] || 0) + 1; updateAppBadge(); }
-    if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
+    const sos = isSos(msg.text);
+    if (sos && !mine) {
+      // Un SOS avisa siempre (aunque el chat esté silenciado) y hace vibrar.
+      this.toast(`🆘 SOS de ${this.nodeName(p.from)}`); try { navigator.vibrate?.([400, 200, 400, 200, 800]); } catch {}
+      if (document.hidden) notify("🆘 SOS de " + this.nodeName(p.from), msg.text.replace(/\u0007/g, ""));
+    } else if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
   }
@@ -840,7 +845,7 @@ class Panel {
       const r = recent();
       const sec = (t, list) => `<div class="eh">${t}</div>` + list.map((e) => `<button type="button">${e}</button>`).join("");
       const qp = quickPhrases();
-      pop.innerHTML = `<div class="eh">Frases rápidas <button type="button" class="qpEdit" title="Cambiar las frases">✏️ Editar</button></div><div class="qpList">${qp.map((t) => `<button type="button" class="qp">${esc(t)}</button>`).join("")}</div>`
+      pop.innerHTML = `<div class="eh">Frases rápidas <button type="button" class="qpEdit" title="Cambiar las frases">✏️ Editar</button><button type="button" class="sosBtn" title="Pedir ayuda: manda tu posición con alarma a esta conversación">🆘 SOS</button></div><div class="qpList">${qp.map((t) => `<button type="button" class="qp">${esc(t)}</button>`).join("")}</div>`
         + (r.length ? sec("Recientes", r) : "") + SETS.map(([t, l]) => sec(t, l.split(" "))).join("");
     };
     btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) draw(); pop.hidden = !pop.hidden; };
@@ -848,6 +853,7 @@ class Panel {
       const b = e.target.closest("button"); if (!b) return;
       e.stopPropagation();
       if (b.classList.contains("qpEdit")) { pop.hidden = true; return this.editQuick(); }
+      if (b.classList.contains("sosBtn")) { pop.hidden = true; return this.sendSos(); }
       if (b.classList.contains("qp")) {
         // Frase rápida: sustituye lo escrito (o se añade si ya hay texto) y queda lista para Enviar.
         input.value = input.value.trim() ? input.value.trimEnd() + " " + b.textContent : b.textContent;
@@ -860,6 +866,26 @@ class Panel {
       if (!matchMedia("(pointer:coarse)").matches) input.focus();
     };
     document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".emojiPop")) pop.hidden = true; });
+  }
+
+  // 🆘 SOS: texto con la posición (GPS del móvil o de la radio) y el carácter de alarma (\u0007), que en las
+  // radios con aviso externo / zumbador hace sonar la alarma, como el «alert bell» de la app oficial.
+  async sendSos() {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    const [type, val] = s.current.split(":");
+    const where = type === "dm" ? this.nodeName(Number(val)) : "#" + (s.channels.get(Number(val))?.name || (Number(val) === 0 ? "General" : "canal " + val));
+    if (!confirm(`¿Enviar un SOS a ${where}?\n\nSe manda «necesito ayuda» con tu posición y la alarma. Solo para emergencias.`)) return;
+    this.toast("🆘 Buscando tu posición…");
+    let loc = null;
+    if (navigator.geolocation) loc = await new Promise((ok) => navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), () => ok(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }));
+    const me = s.nodes.get(s.myNum) || {};
+    if (!loc && me.lat) loc = { lat: me.lat, lon: me.lon };
+    const pos = loc ? ` Posición ${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}${loc.acc ? ` (±${Math.round(loc.acc)} m)` : ""} https://maps.google.com/?q=${loc.lat.toFixed(5)},${loc.lon.toFixed(5)}` : " (sin posición)";
+    const text = `🆘 SOS: ${this.shortName(s.myNum)} necesita ayuda.${pos}\u0007`;
+    this.toBottom();
+    this.sendTextTo(s.current, text);
+    this.addLog("SOS enviado a " + where);
   }
 
   // Editar las frases rápidas: una por línea.
@@ -1439,7 +1465,8 @@ class Panel {
       }
       const body = document.createElement("div");
       body.className = "mtext";
-      body.textContent = m.text;
+      body.innerHTML = linkify(esc((m.text || "").replace(/\u0007/g, "")));
+      if (isSos(m.text)) div.classList.add("sos");
       div.append(head, body);
       if (qd) head.after(qd);
       if (m.reacts && Object.keys(m.reacts).length) {
@@ -2094,6 +2121,9 @@ function loadMessages(p) {
   try { p.state.convs = JSON.parse(localStorage.getItem(storeKey(p))) || {}; } catch { p.state.convs = {}; }
   for (const l of Object.values(p.state.convs)) for (const m of l) if (m.status === "sending") m.status = "error";
 }
+const isSos = (t) => !!t && (t.includes("\u0007") || /^🆘|\bSOS\b/.test(t));
+// Enlaces clicables en el texto (ya escapado).
+const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${/maps\.google\.|openstreetmap\.org/.test(u) ? "🗺️ abrir mapa" : u.length > 40 ? u.slice(0, 38) + "…" : u}</a>`);
 const QUICK_DEFAULT = ["OK 👍", "Recibido", "Voy de camino", "Llego en 10 min", "Estoy bien", "¿Dónde estás?", "Sin cobertura, luego te escribo", "Necesito ayuda 🆘"];
 function quickPhrases() { try { const l = JSON.parse(localStorage.getItem("mesh.quick") || "null"); if (Array.isArray(l) && l.length) return l; } catch {} return QUICK_DEFAULT; }
 function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
