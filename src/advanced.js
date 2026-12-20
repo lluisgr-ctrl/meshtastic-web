@@ -6,7 +6,7 @@ import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
-import { attachHelp } from "./help.js";
+import { attachHelp, HELP } from "./help.js";
 import { renderButtonWizard } from "./buttonwiz.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
@@ -164,8 +164,57 @@ export function renderPackets(ctx) {
 export function renderConfigNav(ctx) {
   const nav = ctx.q("#cfgNav");
   const groups = [["Mi nodo", { user: "Usuario", channels: "Canales", fixedpos: "Posición fija", button: "🔘 Botón de aviso" }], ["Radio", CONFIG_SECTIONS], ["Módulos", MODULE_SECTIONS]];
-  nav.innerHTML = groups.map(([g, items]) => `<div class="navg">${g}</div>` + Object.entries(items).map(([k, v]) => `<button data-sec="${k}" class="${k === ctx.cfgSection ? "on" : ""}">${v}</button>`).join("")).join("");
-  nav.querySelectorAll("button").forEach((b) => (b.onclick = () => { ctx.cfgSection = b.dataset.sec; renderConfig(ctx); }));
+  nav.innerHTML = `<input class="cfgSearch" type="search" placeholder="🔎 Buscar ajuste" value="${ctx.esc(ctx.cfgQuery || "")}">` + groups.map(([g, items]) => `<div class="navg">${g}</div>` + Object.entries(items).map(([k, v]) => `<button data-sec="${k}" class="${k === ctx.cfgSection && !ctx.cfgQuery ? "on" : ""}">${v}</button>`).join("")).join("");
+  nav.querySelectorAll("button").forEach((b) => (b.onclick = () => { ctx.cfgSection = b.dataset.sec; ctx.cfgQuery = ""; renderConfig(ctx); }));
+  const inp = nav.querySelector(".cfgSearch");
+  inp.oninput = () => { ctx.cfgQuery = inp.value; nav.querySelectorAll("button").forEach((b) => b.classList.toggle("on", !inp.value && b.dataset.sec === ctx.cfgSection)); if (inp.value.trim()) renderSearch(ctx); else renderConfig(ctx); };
+}
+
+// ---------- Buscador de ajustes: busca por nombre del campo y por su explicación en todas las secciones ----------
+const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+let SEARCH_INDEX = null;
+function searchIndex() {
+  if (SEARCH_INDEX) return SEARCH_INDEX;
+  const out = [];
+  const manual = { user: ["Usuario", ["longName", "shortName", "isLicensed", "id", "hwModel"].map((n) => ["user." + n, { longName: "Nombre largo", shortName: "Nombre corto", isLicensed: "Radioaficionado con licencia", id: "ID", hwModel: "Hardware" }[n]])],
+    channels: ["Canales", Object.keys(HELP).filter((k) => k.startsWith("ch.")).map((k) => [k, humanize(k.slice(3))])] };
+  for (const [sec, [title, rows]] of Object.entries(manual)) for (const [key, label] of rows) out.push({ sec, title, label, help: HELP[key] || "", name: key.split(".")[1] });
+  out.push({ sec: "fixedpos", title: "Posición fija", label: "Posición fija", help: "Fijar latitud, longitud y altitud de la radio a mano", name: "" });
+  out.push({ sec: "button", title: "Botón de aviso", label: "Botón de aviso", help: "Pulsador que envía un aviso (sensor de detección)", name: "" });
+  const walk = (sec, title, schema, prefix) => {
+    for (const f of schema.fields) {
+      if (f.oneof) continue;
+      if (f.fieldKind === "message") { walk(sec, title, f.message, prefix + humanize(f.localName) + " › "); continue; }
+      out.push({ sec, title, label: prefix + humanize(f.localName), help: HELP[sec + "." + f.localName] || HELP[f.localName] || "", name: f.name });
+    }
+  };
+  for (const [sec, title] of Object.entries(CONFIG_SECTIONS)) { const f = P.Config.ConfigSchema.oneofs[0].fields.find((x) => x.localName === sec); if (f) walk(sec, title, f.message, ""); }
+  for (const [sec, title] of Object.entries(MODULE_SECTIONS)) { const f = P.ModuleConfig.ModuleConfigSchema.oneofs[0].fields.find((x) => x.localName === sec); if (f) walk(sec, title, f.message, ""); }
+  for (const r of out) r.hay = norm(r.title + " " + r.label + " " + r.name + " " + r.help);
+  return (SEARCH_INDEX = out);
+}
+
+function renderSearch(ctx) {
+  const body = ctx.q("#cfgBody");
+  const words = norm(ctx.cfgQuery).split(/\s+/).filter(Boolean);
+  const hits = searchIndex().filter((r) => words.every((w) => r.hay.includes(w)));
+  // Primero los que coinciden en el nombre del ajuste, luego los que solo lo mencionan en la explicación.
+  const inLabel = (r) => words.every((w) => norm(r.title + " " + r.label).includes(w));
+  hits.sort((a, b) => inLabel(b) - inLabel(a));
+  body.innerHTML = `<h3>🔎 ${hits.length} ajuste${hits.length === 1 ? "" : "s"}</h3>` + (hits.length ? "" : `<p class="mut">Nada con «${ctx.esc(ctx.cfgQuery)}». Prueba otra palabra (p. ej. «gps», «brillo», «saltos», «wifi»).</p>`);
+  const list = document.createElement("div"); list.className = "cfgHits";
+  for (const r of hits.slice(0, 80)) {
+    const b = document.createElement("button");
+    b.innerHTML = `<b>${ctx.esc(r.title)}</b> › ${ctx.esc(r.label)}${r.help ? `<small>${ctx.esc(r.help.length > 140 ? r.help.slice(0, 140) + "…" : r.help)}</small>` : ""}`;
+    b.onclick = () => {
+      ctx.cfgSection = r.sec; ctx.cfgQuery = ""; renderConfig(ctx);
+      if (!r.name) return;
+      const row = [...ctx.q("#cfgBody").querySelectorAll(".frow")].find((x) => x.querySelector("span")?.title === r.name || x.dataset.help?.endsWith("." + r.name));
+      if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2500); row.querySelector("input,select")?.focus({ preventScroll: true }); }
+    };
+    list.append(b);
+  }
+  body.append(list);
 }
 
 export function renderConfig(ctx) {
@@ -173,6 +222,7 @@ export function renderConfig(ctx) {
   const s = ctx.state;
   const body = ctx.q("#cfgBody");
   body.innerHTML = "";
+  if (ctx.cfgQuery?.trim() && s.device && s.status === 7) return renderSearch(ctx);
   if (!s.device || s.status !== 7) { body.innerHTML = `<p class="empty">Conecta una radio para ver y cambiar su configuración.</p>`; return; }
 
   if (ctx.cfgSection === "user") return renderUser(ctx, body);

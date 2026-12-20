@@ -270,6 +270,11 @@
   .cfgNav button { text-align:left; background:transparent; border-color:transparent; padding:5px 8px; font-size:14px; }
   .cfgNav button.on { background:#203041; border-color:var(--line); }
   .navg { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 2px 8px; }
+  .cfgSearch { margin-bottom:6px; width:100%; }
+  .cfgHits { display:flex; flex-direction:column; gap:4px; }
+  .cfgHits button { text-align:left; padding:7px 10px; font-size:14px; }
+  .cfgHits small { display:block; color:var(--mut); font-size:12px; margin-top:2px; }
+  .frow.flash { background:color-mix(in srgb, var(--acc) 25%, transparent); border-radius:6px; transition:background .4s; }
   .cfgBody { flex:1; overflow:auto; padding:12px 16px; min-width:0; }
   .cfgBody h3 { margin-top:0; }
   .pform { display:flex; flex-direction:column; gap:6px; max-width:620px; }
@@ -397,7 +402,7 @@
     .conv .cprev { display:block; flex:1; min-width:0; color:var(--mut); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .conv .cside { flex-direction:row; align-items:center; gap:6px; }
     .conv .ctime { display:block; color:var(--mut); font-size:11px; }
-    body.easy .convs button { font-size:16px; padding:7px 10px; }
+    body.easy .convs button { font-size:15px; padding:6px 10px; }
     .backConv { display:inline-block; flex:none; font-size:18px; padding:0 10px 0 2px; background:none; border:0; color:var(--text); }
     .nfBtn { display:inline-block; }
     .tabs .moreMenu button { flex:none; flex-direction:row; justify-content:flex-start; align-items:center; text-align:left; border:0; border-radius:8px; background:transparent; color:var(--text); padding:10px 12px; font-size:15px; font-weight:400; }
@@ -407,7 +412,7 @@
     .nodebar:not(.nfOpen) select, .nodebar:not(.nfOpen) .nodeRefresh { display:none; }
     .msg { max-width:90%; }
     .cfg { flex-direction:column; } .cfgNav { width:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; border-right:0; border-bottom:1px solid var(--line); }
-    .navg { display:none; } .cfgNav button { white-space:nowrap; }
+    .navg { display:none; } .cfgNav button { white-space:nowrap; } .cfgSearch { flex:0 0 130px !important; max-width:130px; margin:0 4px 0 0; width:130px !important; }
     .frow { grid-template-columns:1fr; gap:2px; }
   }
 </style>
