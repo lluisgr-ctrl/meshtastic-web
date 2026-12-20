@@ -43,7 +43,7 @@ export class DemoTransport {
       if (p.payloadVariant.case === "decoded" && p.to !== this.myNum && p.to !== BROADCAST) {
         if (p.payloadVariant.value.portnum === 6) setTimeout(() => this._remoteAdmin(p), 1200);
         if (p.payloadVariant.value.portnum === 2) setTimeout(() => this._remoteHw(p), 1000);
-        if ([3, 70].includes(p.payloadVariant.value.portnum) && p.to !== 0x0abc0001) setTimeout(() => this._reply(p), 1600);
+        if ([3, 67, 70].includes(p.payloadVariant.value.portnum) && p.to !== 0x0abc0001) setTimeout(() => this._reply(p), 1600);
       }
       if (p.payloadVariant.case === "decoded" && p.to === this.myNum && p.payloadVariant.value.portnum === 6) setTimeout(() => this._localAdmin(p), 300);
       setTimeout(() => this._ack(p), 700 + Math.random() * 800);
@@ -58,6 +58,7 @@ export class DemoTransport {
     const relays = FAKE_NODES.filter((x) => x.num !== n.num && x.hops === 0).slice(0, n.hops).map((x) => x.num);
     const payload = port === 70
       ? toBinary(M.RouteDiscoverySchema, create(M.RouteDiscoverySchema, { route: relays, routeBack: relays, snrTowards: [...relays, 0].map(() => Math.round((Math.random() * 20 - 12) * 4)), snrBack: [...relays, 0].map(() => Math.round((Math.random() * 20 - 12) * 4)) }))
+      : port === 67 ? toBinary(Protobuf.Telemetry.TelemetrySchema, create(Protobuf.Telemetry.TelemetrySchema, { time: Math.trunc(Date.now() / 1000), variant: { case: "deviceMetrics", value: { batteryLevel: n.bat || 77, voltage: 3.3 + (n.bat || 77) / 100, uptimeSeconds: 3600 * 5 } } }))
       : toBinary(M.PositionSchema, create(M.PositionSchema, { latitudeI: Math.round(n.lat * 1e7), longitudeI: Math.round(n.lon * 1e7), time: Math.trunc(Date.now() / 1000) }));
     this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: this.myNum, id: rand(), channel: 0, rxSnr: n.snr, payloadVariant: { case: "decoded", value: { portnum: port, payload, requestId: p.id } } } } });
   }

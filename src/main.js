@@ -316,7 +316,7 @@ class Panel {
         for (const [num, r] of Object.entries(JSON.parse(localStorage.getItem("mesh.pings." + s.myNum)) || {})) {
           const node = this.getNode(Number(num));
           if (r && "t" in r) node.ping = r; // formato antiguo: solo ping
-          else if (r) { if (r.ping) node.ping = r.ping; if (r.trace) node.trace = r.trace; if (r.pos) node.posq = r.pos; }
+          else if (r) { if (r.ping) node.ping = r.ping; if (r.trace) node.trace = r.trace; if (r.pos) node.posq = r.pos; if (r.bat) { node.batq = r.bat; if (!node.battery && r.bat.level) node.battery = r.bat.level; } }
         }
       } catch {}
       this.renderSoon();
@@ -347,7 +347,7 @@ class Panel {
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onPositionPacket.subscribe((p) => { Object.assign(this.getNode(p.from), posFields(p.data)); this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
-      if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) this.getNode(p.from).battery = p.data.variant.value.batteryLevel;
+      if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; }
       if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
       this.renderSoon();
     });
@@ -616,6 +616,9 @@ class Panel {
     ov.innerHTML = `<div class="bwBox nsBox"></div>`;
     document.body.append(ov);
     this.sheetNum = num;
+    // Sin dato de batería: se pide sola al abrir la ficha (como mucho una vez cada 10 min por nodo).
+    const n = this.state.nodes.get(num);
+    if (n && !n.battery && !n.batq?.pending && !(n.batq?.t && Date.now() - n.batq.t < 600e3) && this.ready()) this.probe(n, "bat");
     const close = () => { ov.remove(); this.sheetNum = null; document.removeEventListener("keydown", onKey); };
     const onKey = (e) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
@@ -641,7 +644,7 @@ class Panel {
       <table class="nsTable">
         ${row("Camino", hops)}
         ${row("Señal", n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : "")}
-        ${row("Batería", n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") : "")}
+        ${row("Batería", (n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") + (n.voltage ? " · " + n.voltage.toFixed(2) + " V" : "") : n.batq?.pending ? "⏳ pidiendo…" : '<span class="mut">sin dato</span>') + ` <button class="tiny nsBat" title="Pedirle ahora su batería">${n.battery ? "🔄" : "🔋 Pedir"}</button>`)}
         ${row("Distancia", km != null ? (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0) + " km") : "")}
         ${row("Posición", n.lat ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
@@ -659,6 +662,7 @@ class Panel {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
       add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
     }
+    box.querySelector(".nsBat").onclick = () => this.probe(n, "bat");
     box.querySelector(".nsFav").onclick = () => { this.toggleFav(n); setTimeout(() => this.drawSheet(), 50); };
     box.querySelector(".nsRes").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.nodeSheet(Number(t.dataset.num)); });
   }
@@ -1208,7 +1212,6 @@ class Panel {
     const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
     const parts = [];
     if (sig) parts.push(`<span class="sig ${sig.cls}"><span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= sig.bars ? "on" : ""}"></i>`).join("")}</span></span>${snrHtml(n.snr)} ${rssiHtml(n.rssi)}`);
-    if (n.battery) parts.push(n.battery > 100 ? "🔌" : "🔋 " + n.battery + "%");
     if (hw) parts.push(`📟 ${esc(prettyHw(hw))}`);
     const role = roleHtml(n.role);
     return `<div class="etech">${parts.join(" · ")}${role ? " " + role : ""}</div>`;
@@ -1225,12 +1228,14 @@ class Panel {
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
       card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
-        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
+        <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}${batHtml(n)}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
         <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
       card.querySelector(".estar").onclick = () => this.toggleFav(n);
       card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
       card.querySelector(".etestbtn").onclick = () => this.probe(n, "ping");
       card.querySelector(".emorebtn").onclick = () => this.nodeSheet(n.num);
+      const ab = card.querySelector(".askbat");
+      if (ab) ab.onclick = (e) => { e.stopPropagation(); this.probe(n, "bat"); };
       card.querySelector(".emain").addEventListener("click", (e) => { if (!e.target.closest("button")) this.nodeSheet(n.num); });
       const mb = card.querySelector(".emap");
       if (mb) mb.onclick = () => { this.mapFocus = n.num; this.setTab("map"); };
@@ -1386,7 +1391,7 @@ class Panel {
   probe(n, kind) {
     const s = this.state, P = Protobuf;
     if (!this.ready()) return this.toast("Conecta una radio primero");
-    const field = { ping: "ping", trace: "trace", pos: "posq" }[kind];
+    const field = { ping: "ping", trace: "trace", pos: "posq", bat: "batq" }[kind];
     if (n[field]?.pending) return;
     let bytes, port;
     if (kind === "ping") {
@@ -1394,6 +1399,7 @@ class Panel {
       const user = s.myUser || create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0 });
       [bytes, port] = [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP];
     } else if (kind === "trace") [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
+    else if (kind === "bat") [bytes, port] = [toBinary(P.Telemetry.TelemetrySchema, create(P.Telemetry.TelemetrySchema, { variant: { case: "deviceMetrics", value: {} } })), P.Portnums.PortNum.TELEMETRY_APP];
     else [bytes, port] = [new Uint8Array(), P.Portnums.PortNum.POSITION_APP];
     const d = s.device, id = d.generateRandId();
     const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: bytes, portnum: port, wantResponse: true } }, from: s.myNum, to: n.num, id, wantAck: true, channel: 0 });
@@ -1403,7 +1409,7 @@ class Panel {
     this.renderSoon();
     pr.timer = setTimeout(() => this.probeDone(pr, { ok: false, why: pr.relay ? "salió por un repetidor, el destino no contestó" : "tiempo agotado" }), kind === "trace" ? 120e3 : 75e3);
     d.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).catch(() => {});
-    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Petición de posición" }[kind]} a ${this.nodeName(n.num)} enviado`);
+    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Petición de posición", bat: "Petición de batería" }[kind]} a ${this.nodeName(n.num)} enviado`);
     if (kind === "trace" && !document.querySelector(".routepop")) this.traceSplash(n);
   }
 
@@ -1456,7 +1462,7 @@ class Panel {
       if (err) {
         const why = { MAX_RETRANSMIT: "no confirmó tras varios intentos", NO_ROUTE: "sin ruta", TIMEOUT: "tiempo agotado", NO_CHANNEL: "canal no compartido", PKI_FAILED: "fallo de cifrado", PKI_UNKNOWN_PUBKEY: "no tiene mi clave", NO_RESPONSE: "no quiso contestar", NO_INTERFACE: "sin interfaz", DUTY_CYCLE_LIMIT: "límite de emisión", RATE_LIMIT_EXCEEDED: "demasiadas peticiones, espera" }[P.Mesh.Routing_Error[err]] || P.Mesh.Routing_Error[err] || "error " + err;
         // NO_RESPONSE del propio destino = llegó pero no manda datos (p. ej. no comparte posición).
-        if (p.from === pr.to && P.Mesh.Routing_Error[err] === "NO_RESPONSE") return this.probeDone(pr, { ok: pr.kind === "ping", why: pr.kind === "pos" ? "llegó, pero no comparte su posición" : "llegó, pero no contesta" });
+        if (p.from === pr.to && P.Mesh.Routing_Error[err] === "NO_RESPONSE") return this.probeDone(pr, { ok: pr.kind === "ping", why: pr.kind === "pos" ? "llegó, pero no comparte su posición" : pr.kind === "bat" ? "llegó, pero no manda telemetría" : "llegó, pero no contesta" });
         return this.probeDone(pr, { ok: false, why });
       }
       if (p.from !== pr.to) { pr.relay = true; return; } // solo lo confirmó mi radio/un repetidor: seguir esperando la respuesta
@@ -1474,6 +1480,14 @@ class Panel {
       const pos = posFields(fromBinary(P.Mesh.PositionSchema, dec.payload));
       return this.probeDone(pr, pos.lat ? { ok: true } : { ok: false, why: "no comparte su posición" });
     }
+    if (pr.kind === "bat" && dec?.portnum === P.Portnums.PortNum.TELEMETRY_APP) {
+      const t = fromBinary(P.Telemetry.TelemetrySchema, dec.payload);
+      if (t.variant?.case !== "deviceMetrics") return; // otra telemetría (ambiente…): seguir esperando
+      const dm = t.variant.value, n = this.getNode(pr.to);
+      if (dm.batteryLevel) n.battery = dm.batteryLevel;
+      if (dm.voltage) n.voltage = dm.voltage;
+      return this.probeDone(pr, dm.batteryLevel ? { ok: true, level: dm.batteryLevel, volt: dm.voltage } : { ok: false, why: "no tiene medidor de batería" });
+    }
     if (pr.kind === "ping" && (heardOnly || dec)) return this.probeDone(pr, { ok: true });
   }
 
@@ -1486,9 +1500,10 @@ class Panel {
     const name = this.nodeName(pr.to);
     const txt = pr.kind === "ping" ? (r.ok ? `responde en ${fmtMs(ms)}` : `no responde (${r.why})`)
       : pr.kind === "trace" ? (r.ok ? `ruta: ${r.route}` : `traceroute sin respuesta (${r.why})`)
+      : pr.kind === "bat" ? (r.ok ? `batería ${r.level > 100 ? "con cable" : r.level + " %"}${r.volt ? " · " + r.volt.toFixed(2) + " V" : ""}` : `batería: ${r.why}`)
       : r.ok ? "posición recibida" : `posición: ${r.why}`;
     if (!(pr.kind === "trace" && document.querySelector(".trSplash"))) this.toast(`${name}: ${txt}`);
-    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Posición" }[pr.kind]} ${name}: ${txt}${r.back ? " · vuelta: " + r.back : ""} (${fmtMs(ms)})`);
+    this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Posición", bat: "Batería" }[pr.kind]} ${name}: ${txt}${r.back ? " · vuelta: " + r.back : ""} (${fmtMs(ms)})`);
     this.savePings();
     this.renderSoon();
   }
@@ -1497,7 +1512,7 @@ class Panel {
     const s = this.state;
     if (!s.myNum) return;
     const out = {}, keep = (x) => (x && !x.pending ? x : undefined);
-    for (const n of s.nodes.values()) { const r = { ping: keep(n.ping), trace: keep(n.trace), pos: keep(n.posq) }; if (r.ping || r.trace || r.pos) out[n.num] = r; }
+    for (const n of s.nodes.values()) { const r = { ping: keep(n.ping), trace: keep(n.trace), pos: keep(n.posq), bat: keep(n.batq) }; if (r.ping || r.trace || r.pos || r.bat) out[n.num] = r; }
     try { localStorage.setItem("mesh.pings." + s.myNum, JSON.stringify(out)); } catch {}
   }
 
@@ -1640,6 +1655,11 @@ function reach(n) {
 }
 
 // Resultado guardado de Ping / Traceroute / Posición, bajo los botones de la tarjeta del nodo.
+function batHtml(n) {
+  if (n.battery) return ` · <span title="Batería${n.voltage ? " " + n.voltage.toFixed(2) + " V" : ""}">${n.battery > 100 ? "🔌" : "🔋" + n.battery + "%"}</span>`;
+  if (n.batq?.pending) return ` · <span class="mut">🔋…</span>`;
+  return ` · <button class="askbat" title="${n.batq && !n.batq.ok ? "Última vez: " + esc(n.batq.why || "sin respuesta") + ". " : ""}Pedirle su batería">🔋?</button>`;
+}
 function resHtml(n) {
   const line = (r, icon, label, okTxt) => {
     if (!r) return "";
@@ -1649,7 +1669,8 @@ function resHtml(n) {
   };
   return line(n.ping, "⏱", "Ping", (r) => fmtMs(r.ms))
     + line(n.trace, "🧭", "Ruta", (r) => (r.hops ? r.hops + (r.hops === 1 ? " salto" : " saltos") : "directo") + (r.route ? " · " + r.route.split(" → ").slice(1, -1).join(" → ") : ""))
-    + line(n.posq, "📍", "Posición", () => "recibida");
+    + line(n.posq, "📍", "Posición", () => "recibida")
+    + line(n.batq, "🔋", "Batería", (r) => (r.level > 100 ? "con cable" : r.level + " %") + (r.volt ? " · " + r.volt.toFixed(2) + " V" : ""));
 }
 function tbtn(label, title, fn) { const b = document.createElement("button"); b.className = "tiny"; b.textContent = label; b.title = title; b.onclick = fn; return b; }
 function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
