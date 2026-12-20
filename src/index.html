@@ -387,16 +387,17 @@
     .view[data-view="chat"] { flex-direction:column; }
     .view[data-view="chat"].listing .chat { display:none; }
     .view[data-view="chat"]:not(.listing) .convs { display:none; }
-    .convs { width:auto; flex:1; border-right:0; padding:0; gap:0; overflow-y:auto; }
-    .conv { flex:none; border-radius:0; border:0; border-bottom:1px solid var(--line); padding:10px 12px; color:var(--text); font-size:15px; }
-    .conv.on { background:transparent; border-color:var(--line); font-weight:400; }
-    .conv .clabel { font-weight:700; }
-    .convHead { font-size:12px; padding:12px 12px 4px; border-bottom:1px solid var(--line); }
-    .conv { gap:10px; }
-    .cico { width:40px; height:40px; font-size:12px; } .cico.ch { font-size:22px; border-radius:10px; } .cico.dm { font-size:12px; }
-    .conv .cprev { display:block; color:var(--mut); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .convs { width:auto; flex:1; border-right:0; padding:6px 8px; gap:4px; overflow-y:auto; }
+    .conv { flex:none; border-radius:8px; border:1px solid var(--line); background:#1a2633; padding:6px 10px; color:var(--text); font-size:15px; gap:8px !important; }
+    .conv.on { background:#1a2633; border-color:var(--line); font-weight:400; }
+    .conv .cmain { flex-direction:row; align-items:baseline; gap:8px; }
+    .conv .clabel { font-weight:700; flex:none; max-width:55%; }
+    .convHead { font-size:11px; padding:8px 4px 2px; }
+    .cico { width:26px; height:26px; } .cico.ch { font-size:16px; border-radius:7px; } .cico.dm { font-size:9px; }
+    .conv .cprev { display:block; flex:1; min-width:0; color:var(--mut); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .conv .cside { flex-direction:row; align-items:center; gap:6px; }
     .conv .ctime { display:block; color:var(--mut); font-size:11px; }
-    body.easy .convs button { font-size:17px; padding:11px 12px; }
+    body.easy .convs button { font-size:16px; padding:7px 10px; }
     .backConv { display:inline-block; flex:none; font-size:18px; padding:0 10px 0 2px; background:none; border:0; color:var(--text); }
     .nfBtn { display:inline-block; }
     .tabs .moreMenu button { flex:none; flex-direction:row; justify-content:flex-start; align-items:center; text-align:left; border:0; border-radius:8px; background:transparent; color:var(--text); padding:10px 12px; font-size:15px; font-weight:400; }
