@@ -1233,7 +1233,16 @@ class Panel {
   renderConvs() {
     this.renderChatBadge();
     const el = this.q(".convs");
-    el.innerHTML = "";
+    // Buscador de mensajes arriba de la lista (se conserva entre repintados para no perder el foco).
+    let inp = el.querySelector(".msgSearch");
+    if (!inp) {
+      inp = document.createElement("input");
+      inp.className = "msgSearch"; inp.type = "search"; inp.placeholder = "🔎 Buscar en los mensajes";
+      inp.oninput = () => { this.msgQuery = inp.value.trim(); this.renderConvs(); };
+    }
+    [...el.children].forEach((c) => c !== inp && c.remove());
+    if (!inp.isConnected) el.prepend(inp);
+    if (this.msgQuery && this.msgQuery.length >= 2) return this.renderMsgHits(el);
     // Canales arriba y contactos (privados) debajo, cada grupo con su título; dentro, el más reciente primero.
     const all = this.convList(), groups = [["Canales", all.filter((c) => c.key.startsWith("ch:"))], ["Contactos", all.filter((c) => c.key.startsWith("dm:"))]];
     for (const [title, list] of groups) {
@@ -1261,6 +1270,33 @@ class Panel {
       b.onclick = () => this.openConv(c.key);
       el.append(b);
     }
+    }
+  }
+
+  // Resultados de buscar texto en todas las conversaciones de esta radio (los más recientes primero).
+  renderMsgHits(el) {
+    const s = this.state, q = this.msgQuery.toLowerCase();
+    const norm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const nq = norm(q), hits = [];
+    const labels = Object.fromEntries(this.convList().map((c) => [c.key, c.label.replace(/^[#@] /, "")]));
+    for (const [key, list] of Object.entries(s.convs)) for (const m of list) if (m.text && norm(m.text).includes(nq)) hits.push({ key, m });
+    hits.sort((a, b) => (b.m.time || 0) - (a.m.time || 0));
+    const h = document.createElement("div"); h.className = "convHead";
+    h.textContent = hits.length ? `${hits.length > 100 ? "100+" : hits.length} resultado${hits.length === 1 ? "" : "s"}` : "Sin resultados";
+    el.append(h);
+    for (const { key, m } of hits.slice(0, 100)) {
+      const b = document.createElement("button");
+      b.className = "conv hit";
+      const who = m.mine ? "Tú" : this.shortName(m.from);
+      const i = norm(m.text).indexOf(nq), st = Math.max(0, i - 25);
+      const txt = (st ? "…" : "") + m.text.slice(st, i) + "\u0000" + m.text.slice(i, i + q.length) + "\u0001" + m.text.slice(i + q.length, i + q.length + 60);
+      b.innerHTML = `<span class="cmain"><span class="clabel">${key.startsWith("ch:") ? "# " : "🔒 "}${esc(labels[key] || key)} <small class="mut">· ${esc(who)}</small></span><span class="cprev">${esc(txt).replace("\u0000", "<mark>").replace("\u0001", "</mark>")}</span></span><span class="cside"><span class="ctime">${esc(fmtTime(m.time))}</span></span>`;
+      b.onclick = () => {
+        this.flashMsg = { id: m.id, scroll: true };
+        clearTimeout(this._flashT); this._flashT = setTimeout(() => { this.flashMsg = null; this.renderSoon(); }, 2500);
+        this.openConv(key);
+      };
+      el.append(b);
     }
   }
 
@@ -1391,7 +1427,14 @@ class Panel {
       box.append(div);
     }
     const stick = atBottom || list.length < 3 || Date.now() < (this.stickBottom || 0);
-    if (newSep && this.newMark.scroll && box.clientHeight) {
+    const fl = this.flashMsg && box.querySelector(`.msg[data-id="${this.flashMsg.id}"]`);
+    if (fl) fl.classList.add("flash");
+    if (fl && this.flashMsg.scroll && box.clientHeight) {
+      this.flashMsg.scroll = false;
+      box.scrollTop += fl.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2 + fl.offsetHeight / 2;
+    } else if (fl) {
+      // ya colocado: no bajar al final mientras se resalta
+    } else if (newSep && this.newMark.scroll && box.clientHeight) {
       // Al abrir: si los nuevos no caben, se muestra desde la línea «nuevos» en vez de abajo del todo.
       this.newMark.scroll = false;
       box.scrollTop = box.scrollHeight;
