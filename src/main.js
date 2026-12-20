@@ -2080,6 +2080,14 @@ $("#btnAdvanced").onclick = () => setMode("advanced");
 $("#btnAdd").onclick = addPanel;
 if (localStorage.getItem("mesh.welcomed")) document.body.classList.add("welcomed");
 $("#btnHelp").onclick = showGuide;
+// ☀️/🌙 Tema claro u oscuro (LS mesh.theme). El claro se lee mejor al sol.
+function applyTheme(t) {
+  document.body.classList.toggle("light", t === "light");
+  $("#btnTheme").textContent = t === "light" ? "🌙" : "☀️";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#ffffff" : "#0f1720");
+}
+applyTheme(localStorage.getItem("mesh.theme"));
+$("#btnTheme").onclick = () => { const t = document.body.classList.contains("light") ? "dark" : "light"; localStorage.setItem("mesh.theme", t); applyTheme(t); };
 // Guía rápida: qué hay en cada pestaña, en pocas líneas.
 function showGuide() {
   document.querySelector(".guideOv")?.remove();
