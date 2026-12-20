@@ -1540,10 +1540,18 @@ class Panel {
       const [t, v] = s.current.split(":");
       const me = s.myNum ? this.nodeName(s.myNum) : "mi radio";
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
-      const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
-      const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span>${t === "dm" ? `<button class="to toNode" title="Abrir la ficha de ${esc(this.nodeName(Number(v)))}">${esc(to)} <span class="toInfo">ⓘ</span></button>` : `<span class="to">${esc(to)}</span>`}<span class="kind">${esc(kind)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
-      this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
+      const toName = t === "dm" ? this.nodeName(Number(v)) : (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
+      const to = t === "dm" ? "🔒 " + toName : "# " + toName;
+      const longN = t === "dm" ? this.longName(Number(v)) : "";
+      const ico = t === "dm" ? `<span class="cico dm big">${esc(toName.slice(0, 4))}</span>` : `<span class="cico ch big">#</span>`;
+      const sub = t === "dm" ? `🔒 Privado: solo ${esc(toName)}` : `👥 Grupo: lo leen todos`;
+      const who = t === "dm"
+        ? `<button class="toWho toNode" title="Abrir la ficha de ${esc(toName)}"><span class="toLine"><span class="toPre">Para</span> <b>${esc(toName)}</b>${longN && longN !== toName ? ` <span class="toLong">${esc(longN)}</span>` : ""} <span class="toInfo">ⓘ</span></span><span class="toSub">${sub}</span></button>`
+        : `<div class="toWho"><span class="toLine"><span class="toPre">Canal</span> <b>${esc(toName)}</b></span><span class="toSub">${sub}</span></div>`;
+      this.q(".chatTitle").className = "chatTitle " + (t === "dm" ? "isDm" : "isCh");
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      { const c = this.q(".composer") || this.q(".msgInput")?.parentElement; if (c) c.classList.toggle("toDm", t === "dm"); }
+      this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado para ${toName}…` : `Mensaje para el canal ${toName} (lo leen todos)…`;
     }
     this.q(".sendBtn").disabled = !this.ready() && !s.myNum;
     this.q(".statsAll").disabled = !this.ready();

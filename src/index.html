@@ -266,6 +266,19 @@
   .conv.hit mark { background:#facc15; color:#111; border-radius:2px; padding:0 1px; }
   .chatTitle .toNode { background:none; border:0; padding:0; font:inherit; font-weight:700; color:inherit; cursor:pointer; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chatTitle .toNode .toInfo { font-weight:400; color:var(--acc); }
+  .chatTitle.isDm { background:color-mix(in srgb, #5aa9e6 16%, var(--panel)); box-shadow:inset 4px 0 0 #5aa9e6; }
+  .chatTitle.isCh { background:color-mix(in srgb, #38c172 13%, var(--panel)); box-shadow:inset 4px 0 0 #38c172; }
+  .chatTitle .cico.big { width:32px; height:32px; font-size:17px; } .chatTitle .cico.dm.big { font-size:10px; }
+  .chatTitle .toWho { display:flex; flex-direction:column; align-items:flex-start; min-width:0; flex:1 1 auto; text-align:left; line-height:1.25; white-space:normal; overflow:hidden; }
+  .chatTitle .toLine { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
+  .chatTitle .toLine b { font-size:17px; }
+  .chatTitle .toPre { color:var(--mut); font-size:12px; font-weight:400; text-transform:uppercase; letter-spacing:.04em; }
+  .chatTitle .toLong { color:var(--mut); font-weight:400; font-size:13px; }
+  .chatTitle .toSub { max-width:100%; font-size:11.5px; font-weight:400; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chatTitle .me { font-weight:400 !important; font-size:12px; color:var(--mut) !important; flex:0 1 auto; }
+  .chatTitle .clearConv { margin-left:0 !important; }
+  .composer.toDm .msgInput { border-color:#5aa9e6; box-shadow:0 0 0 1px #5aa9e6 inset; }
+  @media (max-width:600px){ .chatTitle { gap:5px; padding:5px 6px; } .chatTitle .small { padding:3px 5px !important; } .chatTitle .muteConv { padding:3px 2px !important; } .chatTitle .lbl { display:none; } .chatTitle .toLong { display:none; } .chatTitle .me { display:none; } }
   .sigChart { display:block; width:100%; max-width:340px; height:60px; background:var(--deep); border-radius:6px; }
   .sigChart .zero { stroke:var(--mut); stroke-dasharray:3 3; stroke-width:.6; } .sigChart .ln { fill:none; stroke:var(--mut); stroke-width:1; opacity:.6; }
   .emojiPop .sosBtn { font-size:11px; padding:0 8px; border-radius:8px; margin-left:6px; background:#b91c1c; color:#fff; border:0; font-weight:700; }
