@@ -685,6 +685,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .mode button { border:0; border-radius:0; background:transparent; color:var(--mut); padding:6px 12px; }
   .moreopts { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--mut); white-space:nowrap; cursor:pointer; }
   .moreopts input { margin:0; }
+  @media (max-width:600px) {
+    header.top { flex-wrap:nowrap; gap:6px; padding:5px 8px; }
+    header.top h1 { font-size:15px !important; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    header.top .lbl { display:none; }
+    header.top button.small { padding:4px 6px; }
+    .mode button { padding:4px 7px; font-size:12px; }
+  }
   .mode button.on { background:var(--acc); color:#06140c; font-weight:600; }
   button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#203041; color:var(--text); border-radius:8px; padding:8px 14px; }
   button:disabled { opacity:.4; cursor:not-allowed; }
@@ -1111,10 +1118,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </head>
 <body>
 <header class="top">
-  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261220-1954</small></h1>
-  <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
+  <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v20261220-1956</small></h1>
+  <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲<span class="lbl"> Instalar app</span></button>
   <button id="btnHelp" class="small" title="Guía rápida de la app">❓</button>
-  <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
+  <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕<span class="lbl"> Añadir radio</span></button>
   <div class="mode" role="group" aria-label="Modo">
     <button id="btnEasy" title="Lo necesario: mensajes, nodos, mapa y estado de la radio, con letra grande">Básico</button>
     <button id="btnAdvanced" title="Todo: configuración, telemetría, paquetes, control remoto y mantenimiento">Avanzado</button>
