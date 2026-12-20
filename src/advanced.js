@@ -131,12 +131,12 @@ export function renderTelemetry(ctx) {
   if (!rows.length && !s.localStats) html = `<p class="empty">${s.device ? "Esperando telemetría de los nodos…" : "Sin conexión."}</p>`;
   for (const [num, e] of rows) {
     const x = e.latest;
-    html += `<div class="card"><b>${ctx.esc(ctx.nodeName(num))}</b> <small>${x.t ? new Date(x.t).toLocaleTimeString() : ""}</small><div class="kv">
+    html += `<div class="card"><b>${ctx.esc(ctx.nodeName(num))}</b> <small>${x.t ? new Date(x.t).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : ""}</small><div class="kv">
       ${x.battery ? kv("Batería", x.battery > 100 ? "USB" : x.battery + "%") : ""}${x.voltage ? kv("Voltaje", x.voltage.toFixed(2) + " V") : ""}
       ${x.chUtil ? kv("Uso del canal", pct(x.chUtil)) : ""}${x.airUtil ? kv("Aire TX", pct(x.airUtil)) : ""}${x.uptime ? kv("Encendido", dur(x.uptime)) : ""}
       ${x.temp ? kv("Temperatura", x.temp.toFixed(1) + " °C") : ""}${x.hum ? kv("Humedad", x.hum.toFixed(0) + " %") : ""}${x.press ? kv("Presión", x.press.toFixed(0) + " hPa") : ""}
       ${x.lux ? kv("Luz", x.lux.toFixed(0) + " lx") : ""}${x.ch1V ? kv("Canal 1", x.ch1V.toFixed(2) + " V / " + (x.ch1I || 0).toFixed(0) + " mA") : ""}
-      </div>${spark(e.history, "battery", "Batería")}${spark(e.history, "voltage", "Voltaje")}${spark(e.history, "chUtil", "Uso canal")}${spark(e.history, "temp", "Temp.")}</div>`;
+      </div><div class="sparks">${spark(e.history, "battery", "Batería")}${spark(e.history, "voltage", "Voltaje")}${spark(e.history, "chUtil", "Uso canal")}${spark(e.history, "temp", "Temp.")}</div></div>`;
   }
   el.innerHTML = html;
 }
@@ -156,8 +156,8 @@ export function renderPackets(ctx) {
   const s = ctx.state;
   const filter = ctx.q("#pktFilter").value.toUpperCase();
   const list = s.packets.filter((p) => !filter || String(p.port).includes(filter)).slice(-200).reverse();
-  ctx.q("#packets").innerHTML = `<tr><th>Hora</th><th>De</th><th>A</th><th>Tipo</th><th>Canal</th><th>SNR</th><th>RSSI</th><th>Saltos</th></tr>` +
-    list.map((p) => `<tr><td>${new Date(p.t).toLocaleTimeString()}</td><td>${ctx.esc(ctx.nodeName(p.from))}</td><td>${ctx.esc(ctx.nodeName(p.to))}</td><td>${ctx.esc(String(p.port))}${p.mqtt ? " (MQTT)" : ""}</td><td>${p.ch}</td><td>${snrHtml(p.snr, false)}</td><td>${rssiHtml(p.rssi, false)}</td><td>${p.hops ?? ""}</td></tr>`).join("");
+  ctx.q("#packets").innerHTML = `<tr><th>Hora</th><th>De</th><th>A</th><th>Tipo</th><th title="Canal">Ch</th><th>SNR</th><th>RSSI</th><th title="Saltos">🐇</th></tr>` +
+    list.map((p) => `<tr><td>${new Date(p.t).toLocaleTimeString("es-ES")}</td><td>${ctx.esc(ctx.nodeName(p.from))}</td><td>${ctx.esc(ctx.nodeName(p.to))}</td><td title="${ctx.esc(String(p.port))}">${ctx.esc(String(p.port).replace(/_APP$/, ""))}${p.mqtt ? " (MQTT)" : ""}</td><td>${p.ch}</td><td>${snrHtml(p.snr, false)}</td><td>${rssiHtml(p.rssi, false)}</td><td>${p.hops ?? ""}</td></tr>`).join("");
 }
 
 // ---------------- Configuración ----------------

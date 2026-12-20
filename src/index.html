@@ -299,10 +299,15 @@
   .mapbar { display:flex; gap:8px; align-items:center; padding:6px 10px; font-size:13px; color:var(--mut); }
   .pin { background:#3b4654; color:#fff; border:2px solid #fff; border-radius:11px; font:700 11px system-ui; text-align:center; line-height:18px; height:22px; width:40px; }
   .pin.fresh { background:var(--acc2); } .pin.me { background:var(--pc); color:#06140c; }
-  .kv { display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:6px 12px; margin-top:6px; }
-  .kv span { display:flex; flex-direction:column; } .kv small { color:var(--mut); font-size:11px; }
-  .spark { margin-top:6px; } .spark small { color:var(--mut); font-size:11px; } .spark svg { width:100%; height:36px; display:block; }
+  /* Telemetría compacta: valores en línea («Batería 85 %») y gráficas pequeñas de dos en dos. */
+  #telemetry { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap:8px; align-items:start; }
+  #telemetry .card { margin:0; padding:7px 10px; }
+  .kv { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; font-size:13px; }
+  .kv span { display:inline-flex; gap:5px; align-items:baseline; white-space:nowrap; } .kv small { color:var(--mut); font-size:11px; }
+  .sparks { display:grid; grid-template-columns:1fr 1fr; gap:2px 10px; }
+  .spark { margin-top:4px; } .spark small { color:var(--mut); font-size:10px; } .spark svg { width:100%; height:22px; display:block; }
   .pkts { font-size:12px; } .pkts td, .pkts th { padding:3px 6px; white-space:nowrap; }
+  @media (max-width:640px) { .pkts { font-size:11px; } .pkts td, .pkts th { padding:2px 3px; } }
   .cfg { display:flex; min-height:0; flex:1; }
   .cfgNav { width:180px; flex:none; overflow:auto; border-right:1px solid var(--line); padding:8px; display:flex; flex-direction:column; gap:2px; }
   .cfgNav button { text-align:left; background:transparent; border-color:transparent; padding:5px 8px; font-size:14px; }
