@@ -145,6 +145,9 @@
   .msg { max-width:80%; padding:5px 10px; border-radius:12px; background:var(--panel); border:1px solid var(--line); word-wrap:break-word; white-space:pre-wrap; }
   .msg.mine { align-self:flex-end; background:#1d3b2b; border-color:#2b5a40; }
   .meta { font-size:11px; color:var(--mut); margin-bottom:2px; }
+  .chat { position:relative; }
+  .jumpBtn { position:absolute; right:12px; bottom:70px; z-index:5; border-radius:20px; padding:5px 12px; background:#203041; border-color:var(--line); box-shadow:0 4px 12px #0008; font-size:13px; }
+  .jumpBtn.new { background:var(--acc); color:#06140c; font-weight:700; border-color:var(--acc); }
   .statsbtn { float:right; margin:2px 0 0 8px; vertical-align:middle; line-height:1.3; padding:0 6px; font-size:11px; color:var(--mut); background:transparent; border-color:var(--line); border-radius:6px; }
   .statsbtn:hover { color:var(--text); background:#203041; }
   .statsbtn.ping { color:#0b1a12; background:var(--acc, #22c55e); border-color:transparent; font-weight:700; font-size:11px; padding:0 7px; }
@@ -527,6 +530,7 @@
       <div class="chat">
         <div class="chatTitle"></div>
         <div class="messages"></div>
+        <button class="jumpBtn" hidden title="Ir al último mensaje">⬇</button>
         <div class="composer">
           <div class="emojiPop" hidden></div>
           <button class="emojiBtn" title="Emojis">😀</button>

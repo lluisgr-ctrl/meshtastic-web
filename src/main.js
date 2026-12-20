@@ -124,6 +124,13 @@ class Panel {
     this.setupEmoji();
     // Android: al abrir el teclado la ventana se encoge; se baja al último mensaje.
     this.q(".msgInput").addEventListener("focus", () => this.toBottom(1500));
+    { // Botón «⬇» para volver al final cuando se ha subido en el chat (y «⬇ N nuevos» si llegan mensajes).
+      const box = this.q(".messages"), jb = this.q(".jumpBtn");
+      const far = () => box.scrollHeight - box.scrollTop - box.clientHeight > 200;
+      this.updJump = () => { const f = far(); if (!f) this.jumpNew = 0; jb.hidden = !f; jb.classList.toggle("new", !!this.jumpNew); jb.textContent = this.jumpNew ? `⬇ ${this.jumpNew} nuevo${this.jumpNew === 1 ? "" : "s"}` : "⬇"; };
+      box.addEventListener("scroll", () => this.updJump(), { passive: true });
+      jb.onclick = () => { this.jumpNew = 0; box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); };
+    }
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
@@ -1142,7 +1149,12 @@ class Panel {
       }
       box.append(div);
     }
-    if (atBottom || list.length < 3 || Date.now() < (this.stickBottom || 0)) box.scrollTop = box.scrollHeight;
+    const stick = atBottom || list.length < 3 || Date.now() < (this.stickBottom || 0);
+    if (stick) box.scrollTop = box.scrollHeight;
+    else if (this._jumpKey === s.current && list.length > (this._jumpLen || 0)) this.jumpNew = (this.jumpNew || 0) + list.slice(this._jumpLen).filter((x) => !x.mine).length;
+    if (this._jumpKey !== s.current) this.jumpNew = 0;
+    this._jumpKey = s.current; this._jumpLen = list.length;
+    this.updJump?.();
     {
       const [t, v] = s.current.split(":");
       const me = s.myNum ? this.nodeName(s.myNum) : "mi radio";
