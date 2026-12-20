@@ -399,6 +399,8 @@
   .wptPin span { position:absolute; left:50%; top:100%; transform:translateX(-50%); font:600 10px system-ui; color:#fff; background:#000a; border-radius:4px; padding:0 3px; white-space:nowrap; }
   #map.picking, #map.picking .leaflet-interactive { cursor:crosshair; }
   .btnTrail.on { border-color:var(--acc); }
+  .offOv { z-index:3000; }
+  .offBar progress { flex:1; min-width:60px; } .offList { margin:4px 0 8px; padding-left:18px; font-size:13px; } .offOv h4 { margin:10px 0 2px; }
   .btnWpt.on { background:var(--acc); color:#06140c; }
   .wptIcons { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:8px; }
   .wptIcons button { font-size:20px; padding:2px 5px; background:none; border:2px solid transparent; }
@@ -684,7 +686,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnFit small">Centrar</button></div>
+      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small">Centrar</button></div>
       <div id="map" class="map"></div>
     </section>
 

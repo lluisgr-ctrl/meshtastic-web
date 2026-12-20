@@ -9,6 +9,7 @@ import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import * as Wp from "./waypoints.js";
 import * as Cov from "./coverage.js";
+import * as Off from "./offlinemap.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -184,6 +185,7 @@ class Panel {
     this.q(".btnFit").onclick = () => Adv.fitMap(this);
     this.q(".btnMe").onclick = () => Adv.locateMe(this);
     this.q(".btnWpt").onclick = () => Wp.startAddWpt(this);
+    this.q(".btnOff").onclick = () => { if (!this.map) return this.toast("Abre primero el mapa"); Off.offlineMenu(this); };
     this.q(".btnTrail").onclick = () => { const off = localStorage.getItem("mesh.trails") === "0"; localStorage.setItem("mesh.trails", off ? "1" : "0"); this.toast(off ? "〰 Rastros visibles" : "Rastros ocultos"); Adv.renderMap(this); };
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
@@ -2300,7 +2302,7 @@ function showGuide() {
     <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados; <b>＋ Nuevo</b> empieza uno. ✓ = la radio lo envió; «entregado» = el otro lo recibió.</p>
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
-    <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta.</p>
+    <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
     <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo.</p>
     <h4>Básico y Avanzado</h4><p>Básico enseña lo necesario con letra grande. Avanzado añade telemetría, configuración completa (con buscador), paquetes y control remoto de otras radios.</p>
     <h4>◐ Tema</h4><p>Cambia entre oscuro y claro (el claro se lee mejor al sol).</p>
