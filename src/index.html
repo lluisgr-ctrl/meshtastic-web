@@ -351,8 +351,14 @@
   .easyn .emap { background:#203041; border:1px solid var(--line); border-radius:8px; padding:2px 8px; font-size:18px; margin-left:4px; }
   .easyn .estar { background:none; border:0; padding:0; font-size:22px; color:var(--mut); } .easyn .estar.on { color:#facc15; }
   .easyn .etest { font-size:14px; font-weight:600; margin-top:2px; } .etest.ok { color:#8ff0b5; } .etest.bad { color:#ffb0a8; } .etest.wait { color:var(--mut); }
-  .easyn .ebtns { display:flex; flex-direction:column; gap:6px; flex:none; }
-  .easyn .ebtns button { font-size:16px; padding:9px 12px; white-space:nowrap; }
+  /* Básico: fichas bajas (una fila de botones), como una lista. */
+  .easyn .ebtns { display:flex; flex-direction:row; gap:5px; flex:none; align-self:center; }
+  .easyn .ebtns button { font-size:15px; padding:6px 10px; white-space:nowrap; }
+  .node.easyn { padding:6px 10px; gap:8px; }
+  .easyn .etitle { font-size:18px; } .easyn .esub { font-size:13px; } .easyn .estate { font-size:13px; margin-top:0; }
+  .easyn .emap { font-size:15px; padding:0 6px; }
+  body.easy .nodes { gap:6px; grid-template-columns:repeat(auto-fill, minmax(min(440px, 100%), 1fr)); }
+  @media (max-width:600px) { .easyn .ebtns .bl { display:none; } .easyn .ebtns { gap:4px; } .easyn .ebtns button { padding:6px 8px; font-size:16px; } .easyn .etitle { font-size:17px; } .easyn .estate, .easyn .esub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .easyn .estar { font-size:18px; } }
   .easyn .msgbtn { background:#24513a; border-color:#2f8f5a; font-weight:600; }
   .messages .meta .lname { opacity:.7; font-weight:400; }
   body.easy .nact { width:auto; }
