@@ -339,6 +339,7 @@
   #mapInfo { flex:1; min-width:0; }
   .mapbar button { white-space:nowrap; flex:none; }
   @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } }
+  .newNode { font-size:10px; font-weight:700; background:#7c3aed; color:#fff; border-radius:8px; padding:0 6px; line-height:16px; vertical-align:middle; text-transform:uppercase; letter-spacing:.04em; }
   .meDot { width:16px; height:16px; border-radius:50%; background:#3b82f6; border:3px solid #fff; box-shadow:0 0 0 4px #3b82f655; }
   .rtLbl { background:#0d1520e0; color:#fff; border:1px solid var(--line); border-radius:6px; padding:0 4px; font:600 11px system-ui; white-space:nowrap; }
   .pin.fresh { background:var(--acc2); } .pin.me { background:var(--pc); color:#06140c; }
@@ -587,7 +588,7 @@
       <div class="nodebar">
         <input class="nodeSearch" placeholder="🔎 Buscar nodo"><button class="small nfBtn" title="Filtrar y ordenar">⚲ Filtros</button>
         <select class="nodeFilter" title="Qué nodos mostrar">
-          <option value="1">👁 1 h</option><option value="2">👁 2 h</option><option value="24">👁 24 h</option><option value="0">👁 Todos</option><option value="fav">★ Fav</option>
+          <option value="1">👁 1 h</option><option value="2">👁 2 h</option><option value="24">👁 24 h</option><option value="0">👁 Todos</option><option value="fav">★ Fav</option><option value="new">🆕 Nuevos</option>
         </select>
         <select class="nodeSort" title="Ordenar por">
           <option value="recent">↕ Rec.</option><option value="signal">↕ Señal</option><option value="hops">↕ Saltos</option><option value="name">↕ Nombre</option>

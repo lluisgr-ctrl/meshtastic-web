@@ -200,6 +200,23 @@ class Panel {
     return app.panels.length < 2 || app.active === this;
   }
 
+  // 🆕 Nodos nuevos: cuándo se oyó cada nodo por primera vez con esta radio (LS mesh.firstSeen.<myNum>).
+  // La primera vez se apuntan todos los conocidos como antiguos, para que no salga todo como nuevo.
+  loadFirstSeen() {
+    const s = this.state, k = "mesh.firstSeen." + s.myNum;
+    let m = null; try { m = JSON.parse(localStorage.getItem(k) || "null"); } catch {}
+    if (!m) { m = {}; for (const num of s.nodes.keys()) m[num] = 0; }
+    for (const num of s.nodes.keys()) if (!(num in m)) m[num] = Date.now();
+    s.firstSeen = m; this.saveFirstSeen();
+  }
+  saveFirstSeen() { const s = this.state; if (s.firstSeen && s.myNum) try { localStorage.setItem("mesh.firstSeen." + s.myNum, JSON.stringify(s.firstSeen)); } catch {} }
+  noteFirstSeen(num) {
+    const s = this.state;
+    if (!s.firstSeen || num === s.myNum || num in s.firstSeen) return;
+    s.firstSeen[num] = Date.now(); this.saveFirstSeen();
+  }
+  isNewNode(n) { const t = this.state.firstSeen?.[n.num]; return !!t && Date.now() - t < 24 * 3600e3; }
+
   // Marca una conversación como leída y recuerda cuántos había sin leer, para la línea «N nuevos».
   readConv(key) {
     const n = this.state.unread[key];
@@ -325,7 +342,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
-      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
+      if (st === 7) { this.loadFirstSeen(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -346,6 +363,7 @@ class Panel {
       this.renderSoon();
     });
     ev.onNodeInfoPacket.subscribe((n) => {
+      this.noteFirstSeen(n.num);
       const node = this.getNode(n.num);
       if (n.user) { Object.assign(node, userFields(n.user)); rememberName(n.num, n.user); }
       if (n.position) Object.assign(node, posFields(n.position));
@@ -392,6 +410,14 @@ class Panel {
         if (s.myNum && Date.now() - (s.lastRxSaved || 0) > 5000) { s.lastRxSaved = Date.now(); try { localStorage.setItem("mesh.lastRx." + s.myNum, JSON.stringify(s.lastRx)); } catch {} }
       }
       const node = this.getNode(p.from);
+      // ⭐ Un favorito que no se oía desde hacía más de 2 horas vuelve a aparecer: aviso.
+      if (node.fav && s.status === 7 && (!node.lastHeard || Date.now() - node.lastHeard > 2 * 3600e3) && Date.now() - (node.backT || 0) > 3600e3) {
+        node.backT = Date.now();
+        const txt = `⭐ ${this.nodeName(p.from)} vuelve a oírse` + (node.lastHeard ? ` (no se oía desde hace ${ago(node.lastHeard).replace(/^hace /, "")})` : "");
+        this.toast(txt); this.addLog(txt);
+        if (document.hidden) notify("Favorito al alcance", txt.slice(2));
+      }
+      this.noteFirstSeen(p.from);
       node.lastHeard = Date.now(); node.live = true;
       if (s.badClock && p.rxTime > 1e5 && p.rxTime * 1000 < Date.UTC(2023, 0, 1)) s.clockOffset = Date.now() - p.rxTime * 1000;
       if (p.rxSnr) node.snr = p.rxSnr;
@@ -1398,7 +1424,8 @@ class Panel {
     const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
     if (s.focusNum && s.nodes.has(s.focusNum)) return { list: [s.nodes.get(s.focusNum)], total: all.length, focus: true };
     const favOnly = !easy && this.q(".nodeFilter").value === "fav";
-    let list = favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
+    const newOnly = !easy && this.q(".nodeFilter").value === "new";
+    let list = newOnly ? all.filter((n) => this.isNewNode(n)) : favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
     if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
     const sort = easy ? "name" : this.q(".nodeSort").value;
     const by = {
@@ -1436,7 +1463,7 @@ class Panel {
       const test = !p ? "" : p.pending ? `<div class="etest wait">⏳ Probando…</div>`
         : p.ok ? `<div class="etest ok">✅ Responde · ${ago(p.t)}</div>`
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
-      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
+      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${this.isNewNode(n) ? ` <span class="newNode" title="Nodo nuevo: oído por primera vez ${esc(ago(this.state.firstSeen[n.num]))}">nuevo</span>` : ""}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
         <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}${batHtml(n)}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
         <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
