@@ -140,6 +140,7 @@ class Panel {
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
       if (e.target.closest(".muteConv")) return this.toggleMute(this.state.current);
+      if (e.target.closest(".toNode")) return this.nodeSheet(Number(this.state.current.slice(3)));
       if (e.target.closest(".delConv")) {
         // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
         const s = this.state, k = s.current;
@@ -934,14 +935,19 @@ class Panel {
     menu.className = "msgMenu";
     const ok = this.ready() && typeof m.id === "number";
     menu.innerHTML = `<div class="mmReacts">${["👍", "❤️", "😂", "😮", "😢", "🙏", "✅"].map((e) => `<button data-e="${e}" ${ok ? "" : "disabled"}>${e}</button>`).join("")}</div>
-      <button class="mmReply" ${ok ? "" : "disabled"}>↩ Responder</button><button class="mmCopy">📋 Copiar texto</button>${m.status === "queued" ? `<button class="mmCancel">✕ No enviar (quitar de la cola)</button>` : ""}`;
-    div.append(menu);
-    // Si el mensaje está en la mitad de abajo, el menú se abre hacia arriba para no salirse.
-    const box = this.q(".messages"), br = box.getBoundingClientRect(), dr = div.getBoundingClientRect();
-    if (dr.bottom + menu.offsetHeight > br.bottom && dr.top - menu.offsetHeight > br.top) menu.classList.add("up");
+      <button class="mmReply" ${ok ? "" : "disabled"}>↩ Responder</button><button class="mmCopy">📋 Copiar texto</button>${m.mine ? "" : `<button class="mmNode">👤 Ficha de ${esc(this.nodeName(m.from))}</button>`}${m.status === "queued" ? `<button class="mmCancel">✕ No enviar (quitar de la cola)</button>` : ""}`;
+    // Va en <body> (fijo), no dentro del mensaje: así no desaparece cuando el chat se repinta.
+    document.body.append(menu);
+    const dr = div.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let top = dr.bottom + 2;
+    if (top + mh > innerHeight - 8 && dr.top - mh - 2 > 8) top = dr.top - mh - 2;
+    const left = m.mine ? Math.max(8, dr.right - mw) : Math.min(dr.left, innerWidth - mw - 8);
+    Object.assign(menu.style, { position: "fixed", top: Math.max(8, top) + "px", left: Math.max(8, left) + "px" });
     const close = (e) => { if (!e || !menu.contains(e.target)) { menu.remove(); document.removeEventListener("pointerdown", close, true); } };
     setTimeout(() => document.addEventListener("pointerdown", close, true), 0);
     menu.querySelectorAll(".mmReacts button").forEach((b) => b.onclick = () => { close(); this.react(m, b.dataset.e); });
+    const mn = menu.querySelector(".mmNode");
+    if (mn) mn.onclick = () => { close(); this.nodeSheet(m.from); };
     menu.querySelector(".mmReply").onclick = () => { close(); this.setReply(m); };
     const cancel = menu.querySelector(".mmCancel");
     if (cancel) cancel.onclick = () => {
@@ -1496,7 +1502,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span>${t === "dm" ? `<button class="to toNode" title="Abrir la ficha de ${esc(this.nodeName(Number(v)))}">${esc(to)} <span class="toInfo">ⓘ</span></button>` : `<span class="to">${esc(to)}</span>`}<span class="kind">${esc(kind)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = !this.ready() && !s.myNum;
