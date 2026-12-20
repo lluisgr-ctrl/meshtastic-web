@@ -137,6 +137,7 @@ class Panel {
     this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
+    this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
@@ -346,6 +347,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
+      if (st === 7 && localStorage.getItem("mesh.phoneGps." + s.myNum) && !this.pgps) this.startPhoneGps();
       if (st === 7) { this.loadFirstSeen(); this.loadSig(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
@@ -1688,6 +1690,36 @@ class Panel {
     bar.querySelectorAll(".nchip").forEach((b) => b.onclick = () => { this.chip = this.chip === b.dataset.k ? null : b.dataset.k; this.renderNodes(); });
   }
 
+  // 📱 GPS del móvil para la radio (como «dar la ubicación del teléfono» de la app oficial): se manda la
+  // posición a la propia radio (POSITION_APP a «self»), que la usa y la reparte si no tiene GPS propio.
+  // Cada 60 s, o antes si te mueves más de 30 m. Recordado por radio (LS mesh.phoneGps.<myNum>).
+  togglePhoneGps() {
+    const k = "mesh.phoneGps." + this.state.myNum;
+    if (this.pgps) { this.stopPhoneGps(); localStorage.removeItem(k); this.toast("📱 Ya no se da el GPS del móvil a la radio"); }
+    else { localStorage.setItem(k, "1"); this.startPhoneGps(); this.toast("📱 Dando el GPS del móvil a la radio…"); }
+    this.renderAll();
+  }
+  startPhoneGps() {
+    if (!navigator.geolocation) return;
+    const g = (this.pgps = { last: null, sent: 0 });
+    g.watch = navigator.geolocation.watchPosition((p) => {
+      const c = p.coords;
+      this.meLoc = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, t: Date.now() };
+      const moved = !g.last || distKm(g.last.lat, g.last.lon, c.latitude, c.longitude) > 0.03;
+      if (!this.ready() || (!moved && Date.now() - g.sent < 60e3)) return;
+      const pos = create(Protobuf.Mesh.PositionSchema, { latitudeI: Math.round(c.latitude * 1e7), longitudeI: Math.round(c.longitude * 1e7), altitude: c.altitude ? Math.round(c.altitude) : undefined, time: Math.floor(Date.now() / 1000), locationSource: 3, gpsAccuracy: Math.round(c.accuracy * 1000) });
+      g.last = { lat: c.latitude, lon: c.longitude }; g.sent = Date.now(); g.acc = c.accuracy;
+      this.state.device.setPosition(pos).catch(() => {});
+      Object.assign(this.getNode(this.state.myNum), { lat: c.latitude, lon: c.longitude, latI: pos.latitudeI, lonI: pos.longitudeI, posT: Date.now(), ...(c.altitude ? { alt: Math.round(c.altitude) } : {}) });
+      this.addLog(`GPS del móvil dado a la radio: ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)} (±${Math.round(c.accuracy)} m)`);
+      this.renderSoon();
+    }, (e) => {
+      this.toast(e.code === 1 ? "Sin permiso de ubicación: no se puede dar el GPS a la radio" : "No se pudo saber la posición del móvil");
+      if (e.code === 1) { this.stopPhoneGps(); localStorage.removeItem("mesh.phoneGps." + this.state.myNum); this.renderAll(); }
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 60000 });
+  }
+  stopPhoneGps() { if (this.pgps?.watch != null) navigator.geolocation.clearWatch(this.pgps.watch); this.pgps = null; }
+
   // Apagar / encender la emisión LoRa (txEnabled). Útil para cambiar la antena sin riesgo.
   async toggleTx() {
     const s = this.state;
@@ -1774,6 +1806,7 @@ class Panel {
       ["Coordenadas", me?.lat ? `${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.alt ? " · " + me.alt + " m" : ""}` : "sin posición"],
       ["GPS", gm ? { ENABLED: "Activado", DISABLED: "Desactivado", NOT_PRESENT: "No tiene" }[gm] || gm : undefined],
       ["Posición fija", pos?.fixedPosition ? "Sí" : undefined],
+      ["GPS del móvil", this.pgps ? (this.pgps.sent ? `dándolo · último hace ${Math.max(1, Math.round((Date.now() - this.pgps.sent) / 1000))} s (±${Math.round(this.pgps.acc || 0)} m)` : "esperando posición…") : undefined],
       ["Envía posición", pos ? every(pos.positionBroadcastSecs) + (pos.positionBroadcastSmartEnabled ? " (inteligente)" : "") : undefined],
     ]);
     sec("⚙️ Dispositivo", [
@@ -1794,6 +1827,8 @@ class Panel {
       ["Activos", Object.keys(mc).length ? on.join(", ") || "ninguno" : undefined],
       ["Telemetría", tel ? "dispositivo " + every(tel.deviceUpdateInterval) + (tel.environmentMeasurementEnabled ? " · ambiente " + every(tel.environmentUpdateInterval) : "") : undefined],
     ]);
+    const pg = this.q(".btnPhoneGps");
+    if (pg) { pg.hidden = !s.device || !navigator.geolocation; pg.textContent = this.pgps ? "📱 Dejar de dar mi GPS" : "📱 Dar mi GPS a la radio"; pg.classList.toggle("primary", !!this.pgps); }
     const txb = this.q(".btnTx");
     if (txb) { const off = l?.txEnabled === false; txb.textContent = off ? "📡 Activar emisión (TX)" : "📴 Apagar emisión (TX)"; txb.className = "btnTx small " + (off ? "primary" : "danger"); txb.hidden = !s.device; }
     // Resumen de un vistazo (lo que más se mira) y, debajo, una tarjeta por tema. En Básico, solo lo esencial.
