@@ -100,11 +100,11 @@ export function renderMap(ctx) {
     const me = n.num === s.myNum;
     const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
     const m = L.marker([n.lat, n.lon], { icon: L.divIcon({ className: "", html: `<div class="pin ${me ? "me" : fresh ? "fresh" : ""}">${ctx.esc(n.shortName || "?")}</div>`, iconSize: [40, 22], iconAnchor: [20, 11] }) });
-    m.bindPopup(`<b>${ctx.esc(n.longName || ctx.hexId(n.num))}</b><br>${ctx.hexId(n.num)}<br>${n.snr ? "SNR " + n.snr.toFixed(1) + " dB<br>" : ""}${n.alt ? n.alt + " m<br>" : ""}${n.lastHeard ? new Date(n.lastHeard).toLocaleString("es-ES") : ""}<br><button class="small mapSheet" style="margin-top:6px">⋯ Ficha del nodo</button>`);
-    m.on("popupopen", (e) => { const b = e.popup.getElement()?.querySelector(".mapSheet"); if (b) b.onclick = () => { ctx.map.closePopup(); ctx.nodeSheet(n.num); }; });
+    // Tocar el nodo abre directamente su ficha (antes: burbuja con botón, que se perdía al redibujar el mapa).
+    m.on("click", () => ctx.nodeSheet(n.num));
     ctx.layer.addLayer(m);
     pts.push([n.lat, n.lon]);
-    if (ctx.mapFocus === n.num) { ctx.mapFocus = null; ctx.map._fitted = true; ctx.map.setView([n.lat, n.lon], 14); setTimeout(() => m.openPopup(), 100); }
+    if (ctx.mapFocus === n.num) { ctx.mapFocus = null; ctx.map._fitted = true; ctx.map.setView([n.lat, n.lon], 14); }
   }
   // 〰 Rastros de los nodos que se mueven (si no están ocultos).
   const trailsOn = localStorage.getItem("mesh.trails") !== "0";
