@@ -817,12 +817,20 @@ class Panel {
     const draw = () => {
       const r = recent();
       const sec = (t, list) => `<div class="eh">${t}</div>` + list.map((e) => `<button type="button">${e}</button>`).join("");
-      pop.innerHTML = (r.length ? sec("Recientes", r) : "") + SETS.map(([t, l]) => sec(t, l.split(" "))).join("");
+      const qp = quickPhrases();
+      pop.innerHTML = `<div class="eh">Frases rápidas <button type="button" class="qpEdit" title="Cambiar las frases">✏️ Editar</button></div><div class="qpList">${qp.map((t) => `<button type="button" class="qp">${esc(t)}</button>`).join("")}</div>`
+        + (r.length ? sec("Recientes", r) : "") + SETS.map(([t, l]) => sec(t, l.split(" "))).join("");
     };
     btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) draw(); pop.hidden = !pop.hidden; };
     pop.onclick = (e) => {
       const b = e.target.closest("button"); if (!b) return;
       e.stopPropagation();
+      if (b.classList.contains("qpEdit")) { pop.hidden = true; return this.editQuick(); }
+      if (b.classList.contains("qp")) {
+        // Frase rápida: sustituye lo escrito (o se añade si ya hay texto) y queda lista para Enviar.
+        input.value = input.value.trim() ? input.value.trimEnd() + " " + b.textContent : b.textContent;
+        pop.hidden = true; input.focus(); return;
+      }
       const em = b.textContent, a = input.selectionStart ?? input.value.length, z = input.selectionEnd ?? a;
       input.value = input.value.slice(0, a) + em + input.value.slice(z);
       input.selectionStart = input.selectionEnd = a + em.length;
@@ -830,6 +838,25 @@ class Panel {
       if (!matchMedia("(pointer:coarse)").matches) input.focus();
     };
     document.addEventListener("click", (e) => { if (!pop.hidden && !e.target.closest(".emojiPop")) pop.hidden = true; });
+  }
+
+  // Editar las frases rápidas: una por línea.
+  editQuick() {
+    document.querySelector(".qpOv")?.remove();
+    const ov = document.createElement("div");
+    ov.className = "bwOverlay qpOv";
+    ov.innerHTML = `<div class="bwBox"><h3>⚡ Frases rápidas</h3><p class="mut">Una por línea (máx. 20). Salen arriba del todo al tocar 😀.</p>
+      <textarea class="qpText" rows="10" style="width:100%">${esc(quickPhrases().join("\n"))}</textarea>
+      <p class="btns"><button class="small primary qpSave">Guardar</button> <button class="small qpReset">Por defecto</button> <button class="small qpClose">Cancelar</button></p></div>`;
+    document.body.append(ov);
+    const close = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector(".qpClose").onclick = close;
+    ov.querySelector(".qpReset").onclick = () => { ov.querySelector(".qpText").value = QUICK_DEFAULT.join("\n"); };
+    ov.querySelector(".qpSave").onclick = () => {
+      const l = ov.querySelector(".qpText").value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+      localStorage.setItem("mesh.quick", JSON.stringify(l)); close(); this.toast("Frases guardadas");
+    };
   }
 
   async send() {
@@ -1989,6 +2016,8 @@ function loadMessages(p) {
   try { p.state.convs = JSON.parse(localStorage.getItem(storeKey(p))) || {}; } catch { p.state.convs = {}; }
   for (const l of Object.values(p.state.convs)) for (const m of l) if (m.status === "sending") m.status = "error";
 }
+const QUICK_DEFAULT = ["OK 👍", "Recibido", "Voy de camino", "Llego en 10 min", "Estoy bien", "¿Dónde estás?", "Sin cobertura, luego te escribo", "Necesito ayuda 🆘"];
+function quickPhrases() { try { const l = JSON.parse(localStorage.getItem("mesh.quick") || "null"); if (Array.isArray(l) && l.length) return l; } catch {} return QUICK_DEFAULT; }
 function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
 
 // ---------- Gestión de paneles y modo ----------
