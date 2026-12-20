@@ -119,18 +119,17 @@ class Panel {
     };
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { for (const k of Object.keys(this.state.convs)) this.state.convs[k] = []; saveMessages(this); this.renderAll(); } };
     this.q(".btnQr").onclick = () => openQrImport(this);
-    // Exportar… (menú) e Importar archivo… (detecta qué es).
-    this.q(".btnExpMenu").onclick = () => { const m = this.q(".expMenu"); m.hidden = !m.hidden; };
-    this.qa(".expMenu [data-exp]").forEach((b) => (b.onclick = () => {
+    // Guardar en un archivo (cada botón un tipo) y Cargar desde un archivo (detecta qué es).
+    this.qa("[data-exp]").forEach((b) => (b.onclick = () => {
       if (!this.ready()) return this.toast("Conecta una radio primero");
-      this.q(".expMenu").hidden = true;
       const k = b.dataset.exp;
       if (k === "json" || k === "cfg") Adv.exportConfig(this, k);
       else if (k === "canales") exportChannels(this);
       else exportFavorites(this);
     }));
-    this.q(".btnImpAny").onclick = () => { this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
-    this.q(".anyFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importAny(f); };
+    this.q(".btnImpChats").onclick = () => { this.chatsOnly = true; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
+    this.q(".btnImpAny").onclick = () => { this.chatsOnly = false; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
+    this.q(".anyFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; if (this.chatsOnly) { this.chatsOnly = false; return this.importOfficial(f); } this.importAny(f); };
     this.q(".btnAviso").onclick = () => (this.ready() ? Adv.openLocalButton(this) : this.toast("Conecta una radio primero"));
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");

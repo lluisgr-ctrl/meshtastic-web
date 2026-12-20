@@ -127,7 +127,12 @@
   .bwOverlay { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
   .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
   .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
-  .expMenu { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; padding:8px; border:1px dashed var(--line); border-radius:8px; }
+  .xrow { display:flex; align-items:flex-start; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
+  .xrow:first-of-type { border-top:0; }
+  .xrow > button { flex:none; width:200px; text-align:left; }
+  .xrow > span { font-size:13px; color:var(--mut); line-height:1.35; } .xrow > span b { color:var(--fg, inherit); }
+  .xnote { margin:2px 0 4px; }
+  @media (max-width:600px) { .xrow { flex-direction:column; gap:4px; } .xrow > button { width:auto; } }
   .emore { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); font-size:.92em; }
   .emore .btns { margin:4px 0; }
   body.easy .emore .pingline { display:block !important; }
@@ -462,20 +467,20 @@
           <button class="btnNotif small">🔔 Activar notificaciones</button>
           <button class="btnAviso small adv" title="Configura un pulsador conectado a esta radio para enviar un aviso al canal principal">🔘 Botón de aviso</button></p>
       </details>
-      <details class="rgrp" open><summary>📻 Canales, contactos y copias</summary>
-        <p class="btns">
-          <button class="btnQr small primary" title="Escanea el QR de canales de Meshtastic (o de un contacto) y elige qué añadir a la radio">📷 Leer QR de canales o contacto</button>
-          <button class="btnExpMenu small" title="Guardar en un archivo (con el nombre de la radio): copia completa, formato de la app oficial, solo canales o solo favoritos">📤 Exportar…</button>
-          <button class="btnImpAny small" title="Elige un archivo y la app detecta qué es: copia completa (.json), copia de la app oficial (.cfg), canales, favoritos o chats de la app oficial (.db)">📥 Importar archivo…</button>
-          <input type="file" class="anyFile" hidden>
-        </p>
-        <div class="expMenu" hidden>
-          <button class="small" data-exp="json" title="Toda la configuración, canales, claves, módulos, tono, mensajes predefinidos y posición fija">💾 Copia completa (.json)</button>
-          <button class="small" data-exp="cfg" title="La misma copia en el formato de la app oficial (Configuración de radio › Importar configuración)">📲 Copia para la app oficial (.cfg)</button>
-          <button class="small" data-exp="canales" title="Solo los canales, con sus contraseñas">📻 Solo canales</button>
-          <button class="small" data-exp="favoritos" title="Solo los favoritos (y esta radio), con sus claves públicas">⭐ Solo favoritos</button>
-        </div>
-        <p class="mut small">📥 Importar entiende: copias .json de esta app, .cfg de la app oficial, archivos de canales o favoritos, enlaces meshtastic.org y la copia de chats .db de la app oficial (Ajustes › Copia de seguridad de la base de datos).</p>
+      <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>
+        <div class="xrow"><button class="btnQr small primary">📷 Leer un QR</button><span>Escanea el QR de canales (o de un contacto) de la app oficial o de otra radio y eliges qué añadir.</span></div>
+      </details>
+      <details class="rgrp" open><summary>📤 Guardar en un archivo</summary>
+        <p class="mut small xnote">Descarga un archivo al móvil/PC con el nombre de la radio. Lleva claves: guárdalo en un sitio seguro.</p>
+        <div class="xrow"><button class="small" data-exp="json">💾 Todo</button><span><b>Copia de seguridad completa</b> de esta radio: ajustes, canales con contraseñas, claves, módulos… Para recuperarla si algo va mal o clonarla en otra radio.</span></div>
+        <div class="xrow"><button class="small" data-exp="canales">📻 Canales</button><span><b>Solo los canales</b> con sus contraseñas. Para pasarlos a otra radio o a un compañero.</span></div>
+        <div class="xrow"><button class="small" data-exp="favoritos">⭐ Favoritos</button><span><b>Solo tu lista de favoritos</b> (y esta radio). Para tenerlos también en otra radio.</span></div>
+        <div class="xrow"><button class="small" data-exp="cfg">📲 Para la app oficial</button><span>La copia completa en el formato de la <b>app oficial de Meshtastic</b> (.cfg). Se carga allí en Configuración de radio › Importar configuración.</span></div>
+      </details>
+      <details class="rgrp" open><summary>📥 Cargar desde un archivo</summary>
+        <div class="xrow"><button class="btnImpAny small primary">📂 Elegir archivo…</button><span>Sirve <b>cualquiera de los de arriba</b> o un .cfg de la app oficial. La app reconoce qué es y, <b>antes de cambiar nada</b>, te enseña lo que contiene para que elijas.</span></div>
+        <div class="xrow"><button class="btnImpChats small">💬 Chats de la app oficial</button><span>Trae a esta app los <b>mensajes</b> guardados en la app oficial (allí: Ajustes › Copia de seguridad de la base de datos, archivo .db). No cambia nada en la radio.</span></div>
+        <input type="file" class="anyFile" hidden>
       </details>
       <details class="rgrp adv"><summary>🧰 Mantenimiento</summary>
         <p class="btns">
