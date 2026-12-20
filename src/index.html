@@ -280,6 +280,11 @@
   .composer.toDm .msgInput { border-color:#5aa9e6; box-shadow:0 0 0 1px #5aa9e6 inset; }
   @media (max-width:600px){ .chatTitle { gap:5px; padding:5px 6px; } .chatTitle .small { padding:3px 5px !important; } .chatTitle .muteConv { padding:3px 2px !important; } .chatTitle .lbl { display:none; } .chatTitle .toLong { display:none; } .chatTitle .me { display:none; } }
   .sigChart { display:block; width:100%; max-width:340px; height:60px; background:var(--deep); border-radius:6px; }
+  .netChart { display:block; width:100%; height:auto; background:var(--deep); border-radius:6px; margin-bottom:3px; }
+  .netChart .nc { fill:none; stroke:#5aa9e6; stroke-width:1.6; } .netChart .nn { fill:none; stroke:#38c172; stroke-width:1.6; }
+  .netChart .tk { stroke:var(--line); stroke-width:.6; } .netChart .tl { fill:var(--mut); font-size:9px; text-anchor:middle; }
+  .netChart .lim { stroke:#e0a030; stroke-dasharray:4 3; stroke-width:.8; }
+  .lgC { color:#5aa9e6; } .lgN { color:#38c172; } .rcard.rwide { grid-column:1 / -1; }
   .sigChart .zero { stroke:var(--mut); stroke-dasharray:3 3; stroke-width:.6; } .sigChart .ln { fill:none; stroke:var(--mut); stroke-width:1; opacity:.6; }
   .emojiPop .sosBtn { font-size:11px; padding:0 8px; border-radius:8px; margin-left:6px; background:#b91c1c; color:#fff; border:0; font-weight:700; }
   .msg.sos { border:2px solid #ef4444; background:#ef444422; }
@@ -287,6 +292,7 @@
   .nchips { display:flex; gap:5px; flex-wrap:wrap; padding:0 0 6px; }
   .nchip { font-size:13px; padding:2px 10px; border-radius:14px; background:var(--btn); border:1px solid var(--line); }
   .nchip b { font-weight:700; margin-left:2px; } .nchip.on { background:var(--acc); color:#06140c; border-color:var(--acc); } body.light .nchip.on { color:#fff; }
+  .nchip.warn:not(.on) { border-color:#e0a030; color:#e0a030; }
   .lowbat { color:#ef4444; } body.light .lowbat { color:#b91c1c; }
   .newsep { display:flex; align-items:center; gap:8px; color:var(--acc); font-size:12px; font-weight:600; margin:6px 0; }
   .newsep::before, .newsep::after { content:""; flex:1; height:1px; background:var(--acc); opacity:.6; }

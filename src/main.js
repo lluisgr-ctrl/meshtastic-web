@@ -218,6 +218,77 @@ class Panel {
     s.firstSeen = m; this.saveFirstSeen();
   }
   saveFirstSeen() { const s = this.state; if (s.firstSeen && s.myNum) try { localStorage.setItem("mesh.firstSeen." + s.myNum, JSON.stringify(s.firstSeen)); } catch {} }
+  // 🪫 Aviso de batería baja: solo de mi radio y de los favoritos. Una vez por bajada (se rearma al pasar del 30 %)
+  // y como mucho cada 6 h por nodo, también entre sesiones (LS mesh.batWarn.<myNum>).
+  checkBattery(num) {
+    const s = this.state, n = s.nodes.get(num), lvl = n?.battery;
+    if (!lvl || !s.myNum || lvl > 100) return;
+    const mine = num === s.myNum;
+    if (!mine && !n.fav) return;
+    const key = "mesh.batWarn." + s.myNum;
+    let w = {}; try { w = JSON.parse(localStorage.getItem(key) || "{}"); } catch {}
+    if (lvl > 30) { if (w[num]) { delete w[num]; localStorage.setItem(key, JSON.stringify(w)); } return; }
+    if (lvl > 20 || Date.now() - (w[num] || 0) < 6 * 3600e3) return;
+    w[num] = Date.now(); localStorage.setItem(key, JSON.stringify(w));
+    const txt = mine ? `🪫 Tu radio ${this.nodeName(num)} tiene poca batería: ${lvl} %` : `🪫 ${this.nodeName(num)} (favorito) tiene poca batería: ${lvl} %`;
+    this.toast(txt); this.addLog(txt);
+    if (mine) navigator.vibrate?.([150, 80, 150]);
+    if (document.hidden) notify("Batería baja", txt.slice(3));
+  }
+
+  // 💤 Un favorito que se oía en esta conexión lleva más de 2 h callado: un aviso (una vez por silencio).
+  checkQuiet() {
+    const s = this.state;
+    if (s.status !== 7) { s.connT = 0; return; }
+    s.connT ||= Date.now();
+    for (const n of s.nodes.values()) {
+      if (!n.fav || n.num === s.myNum || !n.lastHeard || n.lastHeard < s.connT - 60e3 || Date.now() - n.lastHeard < 2 * 3600e3 || n.quietT === n.lastHeard) continue;
+      n.quietT = n.lastHeard;
+      const where = n.lat && s.nodes.get(s.myNum)?.lat ? ` · última vez a ${fmtKm(distKm(s.nodes.get(s.myNum).lat, s.nodes.get(s.myNum).lon, n.lat, n.lon))}` : "";
+      const txt = `💤 ${this.nodeName(n.num)} (favorito) no se oye desde ${new Date(n.lastHeard).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}${where}`;
+      this.toast(txt); this.addLog(txt);
+      if (document.hidden) notify("Favorito callado", txt.slice(3));
+    }
+  }
+
+  // 📈 Historial de la red (24 h): cada 5 min se apunta uso del canal, mi TX y nodos oídos en los últimos 15 min.
+  sampleNet() {
+    const s = this.state;
+    if (s.status !== 7 || !s.myNum) return;
+    if (s.netKey !== s.myNum) { s.netKey = s.myNum; try { s.netH = JSON.parse(localStorage.getItem("mesh.net." + s.myNum) || "[]"); } catch { s.netH = []; } }
+    const now = Date.now();
+    if (s.netH.length && now - s.netH.at(-1)[0] < 5 * 60e3) return;
+    const m = s.selfMetrics || {}, st = s.localStats || {};
+    const ch = st.channelUtilization ?? m.channelUtilization, tx = st.airUtilTx ?? m.airUtilTx;
+    const act = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && now - n.lastHeard < 15 * 60e3).length;
+    s.netH.push([now, ch != null ? Math.round(ch * 10) / 10 : null, tx != null ? Math.round(tx * 10) / 10 : null, act]);
+    s.netH = s.netH.filter((x) => now - x[0] < 864e5);
+    try { localStorage.setItem("mesh.net." + s.myNum, JSON.stringify(s.netH)); } catch {}
+  }
+
+  netChart() {
+    const h = this.state.netH || [];
+    if (h.length < 3) return `<p class="mut">Se va llenando sola: un dato cada 5 minutos mientras la app está conectada (${h.length} de momento).</p>`;
+    const W = 340, H = 96, now = Date.now(), t0 = now - 864e5;
+    const chV = h.filter((x) => x[1] != null), maxCh = Math.max(30, ...chV.map((x) => x[1])), maxN = Math.max(4, ...h.map((x) => x[3]));
+    const X = (t) => 2 + ((t - t0) / 864e5) * (W - 4), Yc = (v) => H - 14 - (v / maxCh) * (H - 22), Yn = (v) => H - 14 - (v / maxN) * (H - 22);
+    const seg = (pts, y) => pts.map((x, i) => `${i && x[0] - pts[i - 1][0] < 20 * 60e3 ? "L" : "M"}${X(x[0]).toFixed(1)},${y(x).toFixed(1)}`).join("");
+    const area = chV.length ? `<path d="${seg(chV, (x) => Yc(x[1]))}" class="nc"/>` : "";
+    const nodes = `<path d="${seg(h, (x) => Yn(x[3]))}" class="nn"/>`;
+    let ticks = "";
+    for (let d = new Date(t0); d.getTime() <= now; d = new Date(d.getTime() + 3600e3)) {
+      if (d.getHours() % 6 || d.getMinutes() > 59) continue;
+      const hh = new Date(d); hh.setMinutes(0, 0, 0); if (hh.getTime() < t0) continue;
+      ticks += `<line x1="${X(hh.getTime()).toFixed(1)}" x2="${X(hh.getTime()).toFixed(1)}" y1="4" y2="${H - 14}" class="tk"/><text x="${Math.min(W - 10, Math.max(10, X(hh.getTime()))).toFixed(1)}" y="${H - 3}" class="tl">${String(hh.getHours()).padStart(2, "0")}h</text>`;
+    }
+    const lim = 25 <= maxCh ? `<line x1="0" x2="${W}" y1="${Yc(25).toFixed(1)}" y2="${Yc(25).toFixed(1)}" class="lim"/>` : "";
+    const hm = (t) => new Date(t).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    const pk = chV.reduce((a, b) => (b[1] > a[1] ? b : a), chV[0] || [0, 0]), pn = h.reduce((a, b) => (b[3] > a[3] ? b : a), h[0]);
+    const avg = chV.length ? chV.reduce((a, b) => a + b[1], 0) / chV.length : null;
+    return `<svg class="netChart" viewBox="0 0 ${W} ${H}">${ticks}${lim}${area}${nodes}</svg>
+      <small class="mut"><span class="lgC">━</span> Uso del canal${avg != null ? `: media ${avg.toFixed(1)} %, pico ${pk[1]} % a las ${hm(pk[0])}` : ""} · <span class="lgN">━</span> Nodos activos: máx ${pn[3]} a las ${hm(pn[0])}${lim ? " · <span style=\"color:#e0a030\">╌</span> 25 % = saturado" : ""}</small>`;
+  }
+
   noteFirstSeen(num) {
     const s = this.state;
     if (!s.firstSeen || num === s.myNum || num in s.firstSeen) return;
@@ -393,13 +464,14 @@ class Panel {
       }
       node.viaMqtt = n.viaMqtt;
       node.fav = !!n.isFavorite;
+      if (n.deviceMetrics?.batteryLevel) this.checkBattery(n.num);
       this.renderSoon();
     });
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onWaypointPacket.subscribe((p) => Wp.onWaypoint(this, p));
     ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) this.addTrail(p.from, f.lat, f.lon); this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
-      if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; }
+      if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; this.checkBattery(p.from); }
       if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
       this.renderSoon();
     });
@@ -1572,6 +1644,7 @@ class Panel {
     let list = newOnly ? all.filter((n) => this.isNewNode(n)) : favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
     const chip = this.chip && NODE_CHIPS[this.chip];
     if (chip) list = all.filter((n) => chip.f(n, this)); // un chip busca entre todos (sin filtro de horas)
+    if (this.chip === "quiet") return { list: list.sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)), total: all.length };
     if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
     const sort = easy ? "name" : this.q(".nodeSort").value;
     const by = {
@@ -1718,7 +1791,7 @@ class Panel {
     const html = Object.entries(NODE_CHIPS).map(([k, c]) => {
       const cnt = all.filter((n) => c.f(n, this)).length;
       if (!cnt && this.chip !== k) return "";
-      return `<button class="nchip ${this.chip === k ? "on" : ""}" data-k="${k}" title="${c.title}">${c.label} <b>${cnt}</b></button>`;
+      return `<button class="nchip ${this.chip === k ? "on" : ""} ${c.warn ? "warn" : ""}" data-k="${k}" title="${c.title}">${c.label} <b>${cnt}</b></button>`;
     }).join("");
     if (bar._h === html) return;
     bar._h = html; bar.innerHTML = html;
@@ -1879,7 +1952,8 @@ class Panel {
     ].filter((t) => t[0]);
     this.q(".radioSum").innerHTML = tiles.map(([v, k, c]) => `<div class="rtile ${c || ""}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
     const EASY = new Set(["📟 Identidad", "📶 Canales", "📍 Posición"]);
-    this.q(".radioInfo").innerHTML = (s.device ? "" : `<p class="mut">Conecta una radio para ver su estado.</p>`) + G.filter(([t]) => app.mode === "advanced" || EASY.has(t)).map(([t, rows]) => `<div class="rcard"><h4>${t}</h4><dl>` + rows.map(([k, v, tip]) => `<dt${tip ? ` title="${esc(tip)}"` : ""}>${k}</dt><dd${tip ? ` title="${esc(tip)}"` : ""}>${esc(String(v ?? "—"))}</dd>`).join("") + `</dl></div>`).join("");
+    const netCard = s.device ? `<div class="rcard"><h4>📈 Red en las últimas 24 h</h4>${this.netChart()}</div>` : "";
+    this.q(".radioInfo").innerHTML = (s.device ? "" : `<p class="mut">Conecta una radio para ver su estado.</p>`) + netCard + G.filter(([t]) => app.mode === "advanced" || EASY.has(t)).map(([t, rows]) => `<div class="rcard"><h4>${t}</h4><dl>` + rows.map(([k, v, tip]) => `<dt${tip ? ` title="${esc(tip)}"` : ""}>${k}</dt><dd${tip ? ` title="${esc(tip)}"` : ""}>${esc(String(v ?? "—"))}</dd>`).join("") + `</dl></div>`).join("");
     this.q(".log").textContent = s.log.slice(-200).join("\n");
   }
 
@@ -1996,6 +2070,7 @@ class Panel {
       const dm = t.variant.value, n = this.getNode(pr.to);
       if (dm.batteryLevel) n.battery = dm.batteryLevel;
       if (dm.voltage) n.voltage = dm.voltage;
+      this.checkBattery(pr.to);
       return this.probeDone(pr, dm.batteryLevel ? { ok: true, level: dm.batteryLevel, volt: dm.voltage } : { ok: false, why: "no tiene medidor de batería" });
     }
     if (pr.kind === "ping" && (heardOnly || dec)) return this.probeDone(pr, { ok: true });
@@ -2214,6 +2289,7 @@ const NODE_CHIPS = {
   direct: { label: "🐇 Directos", title: "Te oyen directo (sin repetidores)", f: (n) => n.hops === 0 && !n.viaMqtt && reach(n).cls !== "no" },
   fav: { label: "⭐ Favoritos", title: "Favoritos", f: (n) => n.fav },
   new: { label: "🆕 Nuevos", title: "Nuevos (oídos por primera vez en 24 h)", f: (n, p) => p.isNewNode(n) },
+  quiet: { label: "💤 Favoritos callados", title: "Favoritos que no se oyen desde hace más de 2 h", warn: true, f: (n) => n.fav && reach(n).cls === "no" },
   low: { label: "🪫 Batería baja", title: "Batería baja (20 % o menos)", f: (n) => n.battery > 0 && n.battery <= 20 },
 };
 const isSos = (t) => !!t && (t.includes("\u0007") || /^🆘|\bSOS\b/.test(t));
@@ -2303,7 +2379,7 @@ function showGuide() {
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
     <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
-    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo.</p>
+    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo. <b>📈 Red en 24 h</b>: uso del canal y nodos activos (un dato cada 5 min con la app conectada). Avisos: 🪫 si tu radio o un favorito baja del 20 % y 💤 si un favorito deja de oírse más de 2 h (chip «Favoritos callados» en Nodos).</p>
     <h4>Básico y Avanzado</h4><p>Básico enseña lo necesario con letra grande. Avanzado añade telemetría, configuración completa (con buscador), paquetes y control remoto de otras radios.</p>
     <h4>◐ Tema</h4><p>Cambia entre oscuro y claro (el claro se lee mejor al sol).</p>
     <p class="mut">Puedes probarlo todo sin radio con «Probar sin radio (modo demo)».</p></div>`;
@@ -2312,6 +2388,7 @@ function showGuide() {
   ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".gClose")) close(); });
 }
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
+setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); }), 60000);
 addPanel();
 setMode(app.mode);
 resumeBle();
