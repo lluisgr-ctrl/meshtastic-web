@@ -8,6 +8,7 @@ import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
 import * as Wp from "./waypoints.js";
+import * as Cov from "./coverage.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -353,7 +354,7 @@ class Panel {
     ev.onConfigPacket.subscribe(touch); ev.onModuleConfigPacket.subscribe(touch); ev.onChannelPacket.subscribe(touch); ev.onNodeInfoPacket.subscribe(touch);
     ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
-      s.myNum = m.myNodeNum; loadMessages(this); Wp.loadWpts(this); this.restoreUi();
+      s.myNum = m.myNodeNum; loadMessages(this); Wp.loadWpts(this); Cov.loadCov(this); this.restoreUi();
       // Última señal recibida de la sesión anterior: se muestra (atenuada) hasta que llegue un paquete nuevo.
       try { const lr = JSON.parse(localStorage.getItem("mesh.lastRx." + s.myNum)); if (lr && !s.lastRx) s.lastRx = { ...lr, old: true }; } catch {}
       try {
@@ -746,6 +747,7 @@ class Panel {
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
+    add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
     if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.setTab("map"); });
     if (app.mode === "advanced") {
@@ -1770,7 +1772,7 @@ class Panel {
   // ACK de ruta y da "tiempo agotado" cuando el destino contesta con datos): se escucha todo lo que llega.
   // Ping = mi ficha de usuario (NODEINFO) pidiendo la suya: puerto básico que reenvían todos los repetidores,
   // sin cifrado PKI y que no aparece como mensaje.
-  probe(n, kind) {
+  probe(n, kind, opts = {}) {
     const s = this.state, P = Protobuf;
     if (!this.ready()) return this.toast("Conecta una radio primero");
     const field = { ping: "ping", trace: "trace", pos: "posq", bat: "batq" }[kind];
@@ -1785,7 +1787,7 @@ class Panel {
     else [bytes, port] = [new Uint8Array(), P.Portnums.PortNum.POSITION_APP];
     const d = s.device, id = d.generateRandId();
     const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: bytes, portnum: port, wantResponse: true } }, from: s.myNum, to: n.num, id, wantAck: true, channel: 0 });
-    const pr = { id, kind, field, to: n.num, n, t0: performance.now() };
+    const pr = { id, kind, field, to: n.num, n, t0: performance.now(), cov: !!opts.cov };
     s.probes.set(id, pr);
     n[field] = { pending: true };
     this.renderSoon();
@@ -1895,7 +1897,8 @@ class Panel {
       : pr.kind === "trace" ? (r.ok ? `ruta: ${r.route}` : `traceroute sin respuesta (${r.why})`)
       : pr.kind === "bat" ? (r.ok ? `batería ${r.level > 100 ? "con cable" : r.level + " %"}${r.volt ? " · " + r.volt.toFixed(2) + " V" : ""}` : `batería: ${r.why}`)
       : r.ok ? "posición recibida" : `posición: ${r.why}`;
-    if (!(pr.kind === "trace" && document.querySelector(".trSplash"))) this.toast(`${name}: ${txt}`);
+    if (pr.cov) Cov.covResult(this, pr, r, ms);
+    else if (!(pr.kind === "trace" && document.querySelector(".trSplash"))) this.toast(`${name}: ${txt}`);
     this.addLog(`${{ ping: "Ping", trace: "Traceroute", pos: "Posición", bat: "Batería" }[pr.kind]} ${name}: ${txt}${r.back ? " · vuelta: " + r.back : ""} (${fmtMs(ms)})`);
     this.savePings();
     this.renderSoon();

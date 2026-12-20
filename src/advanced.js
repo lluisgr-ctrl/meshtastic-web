@@ -12,6 +12,7 @@ import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 import { parseMeshUrl } from "./qrchannels.js";
 import { drawWpts } from "./waypoints.js";
+import { drawCoverage } from "./coverage.js";
 
 const P = Protobuf;
 const CONFIG_SECTIONS = { device: "Dispositivo", position: "Posición", power: "Energía", network: "Red (WiFi/Ethernet)", display: "Pantalla", lora: "LoRa", bluetooth: "Bluetooth", security: "Seguridad" };
@@ -114,6 +115,7 @@ export function renderMap(ctx) {
     }
   }
   drawWpts(ctx);
+  drawCoverage(ctx);
   // Dónde estoy (GPS del móvil/ordenador), si se ha pedido con 📍.
   if (ctx.meLoc) {
     const { lat, lon, acc } = ctx.meLoc;
@@ -122,7 +124,7 @@ export function renderMap(ctx) {
   }
   // Ruta del traceroute: ida (naranja, continua) y vuelta (azul, discontinua). Los nodos sin posición se saltan.
   const nw = s.wpts?.size || 0;
-  let info = (pts.length ? `${pts.length} nodos con posición` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · ${nw} punto${nw === 1 ? "" : "s"} 📌` : "");
+  let info = (pts.length ? `${pts.length} nodos en el mapa` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · 📌 ${nw}` : "");
   const R = ctx.mapRoute;
   ctx.q(".btnRouteOff").hidden = !R;
   if (R) {
