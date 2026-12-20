@@ -1106,7 +1106,14 @@ class Panel {
     const list = s.convs[s.current] || [];
     box.innerHTML = "";
     if (!list.length) box.innerHTML = `<p class="empty">${s.device ? "Aún no hay mensajes aquí." : "Conecta tu radio para empezar a chatear."}</p>`;
+    let lastDay = "";
     for (const m of list) {
+      // Separador de día («Hoy», «Ayer», «lun 18 dic») cuando cambia la fecha.
+      const day = m.time ? new Date(m.time).toDateString() : "";
+      if (day && day !== lastDay) {
+        lastDay = day;
+        const sep = document.createElement("div"); sep.className = "daysep"; sep.textContent = dayLabel(m.time); box.append(sep);
+      }
       const div = document.createElement("div");
       div.className = "msg " + (m.mine ? "mine" : "theirs");
       const head = document.createElement("div");
@@ -1121,9 +1128,9 @@ class Panel {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "";
         const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : this.relayHtml(m) ? " " + this.relayHtml(m) : "";
-        head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
-      } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
-        : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + fmtTime(m.time) + mark) + rxTxt;
+        head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${hhmm(m.time)}${hp}${sq}`;
+      } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + hhmm(m.time) + easyMark)
+        : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + hhmm(m.time) + mark) + rxTxt;
       const body = document.createElement("div");
       body.textContent = m.text;
       div.append(head, body);
@@ -1647,6 +1654,14 @@ function resHtml(n) {
 function tbtn(label, title, fn) { const b = document.createElement("button"); b.className = "tiny"; b.textContent = label; b.title = title; b.onclick = fn; return b; }
 function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function hhmm(t) { return new Date(t).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }); } // en el chat la fecha la da el separador de día
+function dayLabel(t) {
+  const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  if (diff === 0) return "Hoy";
+  if (diff === 1) return "Ayer";
+  return d.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
 function isNarrow() { return matchMedia("(max-width: 640px)").matches; }
 function fmtTime(t) { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
 function ago(t) {
