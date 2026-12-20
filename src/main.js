@@ -1557,6 +1557,8 @@ class Panel {
     const favOnly = !easy && this.q(".nodeFilter").value === "fav";
     const newOnly = !easy && this.q(".nodeFilter").value === "new";
     let list = newOnly ? all.filter((n) => this.isNewNode(n)) : favOnly ? all.filter((n) => n.fav) : all.filter((n) => n.fav || !hours || (n.lastHeard && Date.now() - n.lastHeard < hours * 3600e3));
+    const chip = this.chip && NODE_CHIPS[this.chip];
+    if (chip) list = all.filter((n) => chip.f(n, this)); // un chip busca entre todos (sin filtro de horas)
     if (term) list = list.filter((n) => `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(term));
     const sort = easy ? "name" : this.q(".nodeSort").value;
     const by = {
@@ -1569,7 +1571,7 @@ class Panel {
     // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
     const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
     // Basic: solo 🟢 accesibles y 🟡 dudosos (y los favoritos, aunque estén 🔴).
-    if (easy && !term) list = list.filter((n) => n.fav || reach(n).cls !== "no");
+    if (easy && !term && !chip) list = list.filter((n) => n.fav || reach(n).cls !== "no");
     if (easy) return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || rk(a) - rk(b) || by(a, b)), total: all.length };
     return { list: list.sort((a, b) => rk(a) - rk(b) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
   }
@@ -1667,7 +1669,23 @@ class Panel {
       bar.querySelector("button").onclick = () => { s.focusNum = null; this.renderAll(); };
       el.append(bar);
     }
+    this.renderChips();
     this.renderNodesEasy(nodes); // misma ficha compacta en Básico y Avanzado (Avanzado añade una línea técnica)
+  }
+
+  // Chips de resumen/filtro encima de la lista de nodos (cuentan entre todos los nodos conocidos).
+  renderChips() {
+    const s = this.state, all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
+    let bar = this.q(".nchips");
+    if (!bar) { bar = document.createElement("div"); bar.className = "nchips"; this.q(".nodes").before(bar); }
+    const html = Object.entries(NODE_CHIPS).map(([k, c]) => {
+      const cnt = all.filter((n) => c.f(n, this)).length;
+      if (!cnt && this.chip !== k) return "";
+      return `<button class="nchip ${this.chip === k ? "on" : ""}" data-k="${k}" title="${c.title}">${c.label} <b>${cnt}</b></button>`;
+    }).join("");
+    if (bar._h === html) return;
+    bar._h = html; bar.innerHTML = html;
+    bar.querySelectorAll(".nchip").forEach((b) => b.onclick = () => { this.chip = this.chip === b.dataset.k ? null : b.dataset.k; this.renderNodes(); });
   }
 
   // Apagar / encender la emisión LoRa (txEnabled). Útil para cambiar la antena sin riesgo.
@@ -2079,7 +2097,7 @@ function reach(n) {
 
 // Resultado guardado de Ping / Traceroute / Posición, bajo los botones de la tarjeta del nodo.
 function batHtml(n) {
-  if (n.battery) return ` · <span title="Batería${n.voltage ? " " + n.voltage.toFixed(2) + " V" : ""}">${n.battery > 100 ? "🔌" : "🔋" + n.battery + "%"}</span>`;
+  if (n.battery) return ` · <span title="Batería${n.voltage ? " " + n.voltage.toFixed(2) + " V" : ""}">${n.battery > 100 ? "🔌" : n.battery <= 20 ? `<b class="lowbat">🪫${n.battery}%</b>` : "🔋" + n.battery + "%"}</span>`;
   if (n.batq?.pending) return ` · <span class="mut">🔋…</span>`;
   return ` · <button class="askbat" title="${n.batq && !n.batq.ok ? "Última vez: " + esc(n.batq.why || "sin respuesta") + ". " : ""}Pedirle su batería">🔋?</button>`;
 }
@@ -2121,6 +2139,13 @@ function loadMessages(p) {
   try { p.state.convs = JSON.parse(localStorage.getItem(storeKey(p))) || {}; } catch { p.state.convs = {}; }
   for (const l of Object.values(p.state.convs)) for (const m of l) if (m.status === "sending") m.status = "error";
 }
+const NODE_CHIPS = {
+  ok: { label: "🟢 Al alcance", title: "Accesibles ahora", f: (n) => reach(n).cls === "ok" },
+  direct: { label: "🐇 Directos", title: "Te oyen directo (sin repetidores)", f: (n) => n.hops === 0 && !n.viaMqtt && reach(n).cls !== "no" },
+  fav: { label: "⭐ Favoritos", title: "Favoritos", f: (n) => n.fav },
+  new: { label: "🆕 Nuevos", title: "Nuevos (oídos por primera vez en 24 h)", f: (n, p) => p.isNewNode(n) },
+  low: { label: "🪫 Batería baja", title: "Batería baja (20 % o menos)", f: (n) => n.battery > 0 && n.battery <= 20 },
+};
 const isSos = (t) => !!t && (t.includes("\u0007") || /^🆘|\bSOS\b/.test(t));
 // Enlaces clicables en el texto (ya escapado).
 const linkify = (h) => h.replace(/\bhttps?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${/maps\.google\.|openstreetmap\.org/.test(u) ? "🗺️ abrir mapa" : u.length > 40 ? u.slice(0, 38) + "…" : u}</a>`);
