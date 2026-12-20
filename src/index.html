@@ -373,6 +373,15 @@
   .mapbar button { white-space:nowrap; flex:none; }
   @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } }
   .newNode { font-size:10px; font-weight:700; background:#7c3aed; color:#fff; border-radius:8px; padding:0 6px; line-height:16px; vertical-align:middle; text-transform:uppercase; letter-spacing:.04em; }
+  .wptPin { font-size:22px; line-height:1; text-align:center; filter:drop-shadow(0 1px 2px #000a); position:relative; }
+  .wptPin span { position:absolute; left:50%; top:100%; transform:translateX(-50%); font:600 10px system-ui; color:#fff; background:#000a; border-radius:4px; padding:0 3px; white-space:nowrap; }
+  #map.picking, #map.picking .leaflet-interactive { cursor:crosshair; }
+  .btnWpt.on { background:var(--acc); color:#06140c; }
+  .wptIcons { display:flex; flex-wrap:wrap; gap:3px; margin-bottom:8px; }
+  .wptIcons button { font-size:20px; padding:2px 5px; background:none; border:2px solid transparent; }
+  .wptIcons button.on { border-color:var(--acc); background:var(--btn); }
+  .bwOverlay.wptOv { z-index:3000; }
+  .wptOv label { display:flex; flex-direction:column; gap:2px; font-size:13px; margin-bottom:6px; }
   .meDot { width:16px; height:16px; border-radius:50%; background:#3b82f6; border:3px solid #fff; box-shadow:0 0 0 4px #3b82f655; }
   .rtLbl { background:#0d1520e0; color:#fff; border:1px solid var(--line); border-radius:6px; padding:0 4px; font:600 11px system-ui; white-space:nowrap; }
   .pin.fresh { background:var(--acc2); } .pin.me { background:var(--pc); color:#06140c; }
@@ -649,7 +658,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnFit small">Centrar</button></div>
+      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnFit small">Centrar</button></div>
       <div id="map" class="map"></div>
     </section>
 

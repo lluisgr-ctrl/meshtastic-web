@@ -106,6 +106,11 @@ export class DemoTransport {
     for (let i = 0; i < 4; i++) this._fakeTelemetry();
     this._selfTelemetry();
     setTimeout(() => this._fakeIncoming(), 2500);
+    // Demo: BASE marca un punto en el mapa (waypoint) como haría la app oficial.
+    setTimeout(() => {
+      const wp = create(M.WaypointSchema, { id: 4242, latitudeI: 404200000, longitudeI: -37000000, name: "Fuente", description: "Punto de encuentro", icon: 0x1f6a9, expire: Math.floor(Date.now() / 1000) + 86400 });
+      this._emit({ payloadVariant: { case: "packet", value: { from: FAKE_NODES[0].num, to: BROADCAST, id: rand(), channel: 0, rxSnr: 6, hopStart: 3, hopLimit: 3, payloadVariant: { case: "decoded", value: { portnum: 8, payload: toBinary(M.WaypointSchema, wp) } } } } });
+    }, 4000);
   }
 
   _ack(p) {

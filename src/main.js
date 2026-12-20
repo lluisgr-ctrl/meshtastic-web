@@ -7,6 +7,7 @@ import { DemoTransport } from "./demo-transport.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
 import * as Rem from "./remote.js";
+import * as Wp from "./waypoints.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -179,6 +180,7 @@ class Panel {
     this.q(".nodeSearch").oninput = () => this.renderAll();
     this.q(".btnFit").onclick = () => Adv.fitMap(this);
     this.q(".btnMe").onclick = () => Adv.locateMe(this);
+    this.q(".btnWpt").onclick = () => Wp.startAddWpt(this);
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
@@ -350,7 +352,7 @@ class Panel {
     ev.onConfigPacket.subscribe(touch); ev.onModuleConfigPacket.subscribe(touch); ev.onChannelPacket.subscribe(touch); ev.onNodeInfoPacket.subscribe(touch);
     ev.onMeshPacket.subscribe(() => { s.meshT = Date.now(); });
     ev.onMyNodeInfo.subscribe((m) => {
-      s.myNum = m.myNodeNum; loadMessages(this); this.restoreUi();
+      s.myNum = m.myNodeNum; loadMessages(this); Wp.loadWpts(this); this.restoreUi();
       // Última señal recibida de la sesión anterior: se muestra (atenuada) hasta que llegue un paquete nuevo.
       try { const lr = JSON.parse(localStorage.getItem("mesh.lastRx." + s.myNum)); if (lr && !s.lastRx) s.lastRx = { ...lr, old: true }; } catch {}
       try {
@@ -387,6 +389,7 @@ class Panel {
       this.renderSoon();
     });
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
+    ev.onWaypointPacket.subscribe((p) => Wp.onWaypoint(this, p));
     ev.onPositionPacket.subscribe((p) => { Object.assign(this.getNode(p.from), posFields(p.data)); this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
       if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; }
@@ -552,6 +555,7 @@ class Panel {
   }
   hexId(num) { return hexId(num); }
   esc(s) { return esc(s); }
+  saveMsgs() { saveMessages(this); }
 
   // ---------- Mensajes ----------
   convKey(m) {
@@ -1433,6 +1437,13 @@ class Panel {
           rd.append(c);
         }
         div.append(rd);
+      }
+      if (m.wpt) {
+        const wb = document.createElement("button");
+        wb.className = "statsbtn ping"; wb.textContent = "🗺️ Ver";
+        wb.title = "Ver este punto en el mapa";
+        wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.setTab("map"); };
+        body.prepend(wb);
       }
       if (m.text && !m.pos) {
         body.title = "Toca para reaccionar, responder o copiar";

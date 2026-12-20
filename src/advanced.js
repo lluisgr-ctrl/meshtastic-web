@@ -11,6 +11,7 @@ import { renderButtonWizard } from "./buttonwiz.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 import { parseMeshUrl } from "./qrchannels.js";
+import { drawWpts } from "./waypoints.js";
 
 const P = Protobuf;
 const CONFIG_SECTIONS = { device: "Dispositivo", position: "Posición", power: "Energía", network: "Red (WiFi/Ethernet)", display: "Pantalla", lora: "LoRa", bluetooth: "Bluetooth", security: "Seguridad" };
@@ -90,7 +91,7 @@ export function renderMap(ctx) {
     ctx.map._fitted = false;
   }
   setTimeout(() => ctx.map.invalidateSize(), 50);
-  ctx.layer.clearLayers();
+  ctx._clearing = true; ctx.layer.clearLayers(); ctx._clearing = false;
   const s = ctx.state;
   const pts = [];
   for (const n of s.nodes.values()) {
@@ -112,6 +113,7 @@ export function renderMap(ctx) {
       if (a?.lat && b?.lat) ctx.layer.addLayer(L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: "#38c172", weight: 2, opacity: 0.6 }).bindTooltip(`SNR ${nb.snr?.toFixed(1)} dB`));
     }
   }
+  drawWpts(ctx);
   // Dónde estoy (GPS del móvil/ordenador), si se ha pedido con 📍.
   if (ctx.meLoc) {
     const { lat, lon, acc } = ctx.meLoc;
@@ -119,7 +121,8 @@ export function renderMap(ctx) {
     ctx.layer.addLayer(L.marker([lat, lon], { icon: L.divIcon({ className: "", html: '<div class="meDot"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).bindTooltip(`Estás aquí (±${Math.round(acc || 0)} m)`));
   }
   // Ruta del traceroute: ida (naranja, continua) y vuelta (azul, discontinua). Los nodos sin posición se saltan.
-  let info = pts.length ? `${pts.length} nodos con posición` : "Ningún nodo ha enviado su posición todavía.";
+  const nw = s.wpts?.size || 0;
+  let info = (pts.length ? `${pts.length} nodos con posición` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · ${nw} punto${nw === 1 ? "" : "s"} 📌` : "");
   const R = ctx.mapRoute;
   ctx.q(".btnRouteOff").hidden = !R;
   if (R) {
