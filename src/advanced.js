@@ -162,7 +162,7 @@ export function locateMe(ctx) {
   ctx.toast("Buscando tu posición…");
   let first = true;
   ctx.meWatch = navigator.geolocation.watchPosition((p) => {
-    ctx.meLoc = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+    ctx.meLoc = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
     if (first) { first = false; ctx.map._fitted = true; ctx.map.setView([ctx.meLoc.lat, ctx.meLoc.lon], 14); }
     if (ctx.state.tab === "map") renderMap(ctx);
   }, (e) => {

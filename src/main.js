@@ -695,6 +695,11 @@ class Panel {
     ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".nsClose")) close(); });
     ov.close = close;
     this.drawSheet();
+    // Si ya hay permiso de ubicación, se pide la posición del móvil para dar distancia y rumbo desde ti (sin preguntar).
+    navigator.permissions?.query({ name: "geolocation" }).then((st) => {
+      if (st.state !== "granted" || (this.meLoc && Date.now() - (this.meLoc.t || 0) < 60e3)) return;
+      navigator.geolocation.getCurrentPosition((p) => { this.meLoc = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; this.drawSheet(); }, () => {}, { maximumAge: 60000, timeout: 15000 });
+    }).catch(() => {});
   }
 
   drawSheet() {
@@ -715,7 +720,8 @@ class Panel {
         ${row("Camino", hops)}
         ${row("Señal", n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : "")}
         ${row("Batería", (n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") + (n.voltage ? " · " + n.voltage.toFixed(2) + " V" : "") : n.batq?.pending ? "⏳ pidiendo…" : '<span class="mut">sin dato</span>') + ` <button class="tiny nsBat" title="Pedirle ahora su batería">${n.battery ? "🔄" : "🔋 Pedir"}</button>`)}
-        ${row("Distancia", km != null ? (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0) + " km") : "")}
+        ${row("Distancia", km != null ? fmtKm(km) + " · " + bearingTxt(me.lat, me.lon, n.lat, n.lon) + (this.meLoc ? ' <small class="mut">de tu radio</small>' : "") : "")}
+        ${row("", n.lat && this.meLoc ? `${fmtKm(distKm(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon))} · ${bearingTxt(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon)} <small class="mut" title="Calculado con la ubicación del móvil u ordenador">de ti</small>` : "")}
         ${row("Posición", n.lat ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
         ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
@@ -727,6 +733,7 @@ class Panel {
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
+    if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.setTab("map"); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
@@ -2113,6 +2120,14 @@ resumeBle();
 window.meshApp = app; // útil para depurar desde la consola
 
 function hopsTxt(h) { return h === 0 ? "0 saltos (directo)" : h + (h === 1 ? " salto" : " saltos"); }
+function fmtKm(km) { return km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(km < 10 ? 1 : 0).replace(".", ",") + " km"; }
+// Rumbo de A a B: flecha + punto cardinal + grados («↗ NE 47°»).
+function bearingTxt(la1, lo1, la2, lo2) {
+  const r = Math.PI / 180, y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r);
+  const x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
+  const b = (Math.atan2(y, x) / r + 360) % 360, i = Math.round(b / 45) % 8;
+  return `<span title="Rumbo ${Math.round(b)}° (0° = norte)">${"↑↗→↘↓↙←↖"[i]} ${["N", "NE", "E", "SE", "S", "SO", "O", "NO"][i]} ${Math.round(b)}°</span>`;
+}
 function distKm(la1, lo1, la2, lo2) {
   const r = Math.PI / 180, dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r;
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
