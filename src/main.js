@@ -1127,10 +1127,10 @@ class Panel {
         // Si el mensaje parece un ping/prueba, el botón se destaca como respuesta al ping.
         const isPing = /\b(ping|test|prueba|probando|me (recib|copi|oy)|copia|radio check|qsl)/i.test(m.text || "");
         if (isPing) rb.classList.add("ping");
-        rb.textContent = isPing ? "🏓 Responder al ping" : "📊 Responder con mis stats";
+        rb.textContent = isPing ? "🏓 Pong" : "📊";
         rb.title = isPing ? "Responde «🏓 pong @su nombre» con saltos, SNR, RSSI y distancia" : "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
         rb.onclick = () => this.sendStats(m, isPing);
-        div.append(rb);
+        head.append(rb); // botón pequeño al final de la línea de datos (no ocupa una línea propia)
       } else if (!m.pos && m.text && (m.status === "error" || m.status === "sent" || (m.status === "sending" && Date.now() - m.time > 60000))) {
         const rs = document.createElement("button");
         rs.className = "statsbtn resend ping";
