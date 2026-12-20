@@ -145,7 +145,7 @@
   .msg { max-width:80%; padding:5px 10px; border-radius:12px; background:var(--panel); border:1px solid var(--line); word-wrap:break-word; white-space:pre-wrap; }
   .msg.mine { align-self:flex-end; background:#1d3b2b; border-color:#2b5a40; }
   .meta { font-size:11px; color:var(--mut); margin-bottom:2px; }
-  .statsbtn { display:inline-block; margin:0 0 0 6px; vertical-align:middle; line-height:1.3; padding:0 6px; font-size:11px; color:var(--mut); background:transparent; border-color:var(--line); border-radius:6px; }
+  .statsbtn { float:right; margin:2px 0 0 8px; vertical-align:middle; line-height:1.3; padding:0 6px; font-size:11px; color:var(--mut); background:transparent; border-color:var(--line); border-radius:6px; }
   .statsbtn:hover { color:var(--text); background:#203041; }
   .statsbtn.ping { color:#0b1a12; background:var(--acc, #22c55e); border-color:transparent; font-weight:700; font-size:11px; padding:0 7px; }
   .statsAll { padding:8px 10px; }
@@ -388,7 +388,7 @@
   body.easy .onlyeasy { display:inline; }
   body.easy .noeasy { display:none !important; }
   body.easy .chatTitle .kind,
-  body.easy .nodebar, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
+  body.easy .nodebar select, body.easy .nodebar .nodeRefresh, body.easy .nodebar .nfBtn, body.easy .nodebar .nodeShown, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
   body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle .me + span { display:none !important; }
   body.easy .panel { font-size:17px; }
   body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }

@@ -1106,13 +1106,13 @@ class Panel {
       head.className = "meta";
       const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
-        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? (m.hopsApprox ? "~" : "") + hopsTxt(m.hops) : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
+        ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? `<span title="${esc(hopsTxt(m.hops))}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
       const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
-        const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">${m.hopsApprox ? "~" : ""}${m.hops} 🐇</span>` : "";
+        const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "";
         const sq = m.hops === 0 && m.snr ? " · " + snrHtml(m.snr) : this.relayHtml(m) ? " " + this.relayHtml(m) : "";
         head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${fmtTime(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + fmtTime(m.time) + easyMark)
@@ -1130,7 +1130,7 @@ class Panel {
         rb.textContent = isPing ? "🏓 Pong" : "📊";
         rb.title = isPing ? "Responde «🏓 pong @su nombre» con saltos, SNR, RSSI y distancia" : "Responde a este mensaje con cómo lo recibo (saltos, SNR, distancia) y el estado de mi radio";
         rb.onclick = () => this.sendStats(m, isPing);
-        head.append(rb); // botón pequeño al final de la línea de datos (no ocupa una línea propia)
+        body.prepend(rb); // botón pequeño a la derecha del texto (no ocupa una línea propia)
       } else if (!m.pos && m.text && (m.status === "error" || m.status === "sent" || (m.status === "sending" && Date.now() - m.time > 60000))) {
         const rs = document.createElement("button");
         rs.className = "statsbtn resend ping";
@@ -1160,8 +1160,8 @@ class Panel {
   visibleNodes() {
     const s = this.state;
     const easy = app.mode === "easy";
-    const hours = easy ? 24 : Number(this.q(".nodeFilter").value) || 0;
-    const term = easy ? "" : this.q(".nodeSearch").value.trim().toLowerCase();
+    const term = this.q(".nodeSearch").value.trim().toLowerCase();
+    const hours = easy ? (term ? 0 : 24) : Number(this.q(".nodeFilter").value) || 0; // al buscar, en Básico se busca entre todos
     const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
     if (s.focusNum && s.nodes.has(s.focusNum)) return { list: [s.nodes.get(s.focusNum)], total: all.length, focus: true };
     const favOnly = !easy && this.q(".nodeFilter").value === "fav";
@@ -1177,7 +1177,7 @@ class Panel {
     // Primero accesibles, luego dudosos, luego no accesibles; dentro de cada grupo, favoritos arriba.
     const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
     // Basic: solo 🟢 accesibles y 🟡 dudosos (y los favoritos, aunque estén 🔴).
-    if (easy) list = list.filter((n) => n.fav || reach(n).cls !== "no");
+    if (easy && !term) list = list.filter((n) => n.fav || reach(n).cls !== "no");
     if (easy) return { list: list.sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || rk(a) - rk(b) || by(a, b)), total: all.length };
     return { list: list.sort((a, b) => rk(a) - rk(b) || (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || by(a, b)), total: all.length };
   }
@@ -1636,7 +1636,7 @@ function tbtn(label, title, fn) { const b = document.createElement("button"); b.
 function btn(label, fn) { const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn; return b; }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function isNarrow() { return matchMedia("(max-width: 640px)").matches; }
-function fmtTime(t) { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+function fmtTime(t) { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
 function ago(t) {
   const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return "ahora";
