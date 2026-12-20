@@ -460,6 +460,20 @@
   .askbat { background:none; border:1px dashed var(--line); border-radius:6px; padding:0 5px; font-size:12px; color:var(--mut); }
   .easyn .etech { font-size:12px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; } .easyn .etech .sig { display:inline-flex; vertical-align:middle; margin-right:3px; }
   @media (max-width:600px) { .easyn .ebtns .bl { display:none; } .easyn .ebtns { gap:4px; } .easyn .ebtns button { padding:6px 8px; font-size:16px; } .easyn .etitle { font-size:17px; } .easyn .esub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .easyn .estate { white-space:normal; line-height:1.3; } .easyn .estar { font-size:18px; } }
+  .easyn .esubIn { display:none; }
+  @media (max-width:600px) {
+    /* Móvil: 2 líneas por nodo. Nombre largo al lado del corto; estado solo con el punto de color. */
+    .easyn .esubOut { display:none; }
+    .easyn .esubIn { display:block; flex:1; min-width:0; font-size:13px; font-weight:400; }
+    .easyn .etitle { gap:5px; }
+    .easyn .estate .rl { display:none; }
+    .easyn .estate { white-space:normal; }
+    .easyn .ebtns .emorebtn { display:none; } /* tocar la ficha ya abre los detalles */
+    .node.easyn { padding:5px 8px; gap:6px; }
+    .easyn .ebtns button { padding:4px 7px; font-size:15px; }
+    .easyn .emap { font-size:13px; padding:0 4px; margin-left:0; }
+    .easyn .newNode { font-size:9px; padding:0 4px; }
+  }
   .easyn .msgbtn { background:#24513a; border-color:#2f8f5a; font-weight:600; }
   .messages .meta .lname { opacity:.7; font-weight:400; }
   body.easy .nact { width:auto; }
@@ -468,6 +482,7 @@
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:#203041; border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
   .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:#2a3a4c; border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:999; max-width:90%; text-align:center; }
+  @media (max-width:640px) { .toast { width:max-content; max-width:calc(100% - 24px); font-size:14px; padding:7px 14px; border-radius:12px; bottom:76px; box-shadow:0 4px 14px #0009; } }
   .panel .leaflet-container { background:#0a1017; }
 
   @media (max-width: 640px) {
