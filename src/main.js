@@ -902,6 +902,7 @@ class Panel {
       : (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
     st.title = early ? "Ya puedes enviar mensajes, hacer ping, etc. La lista de nodos se sigue completando." : "";
     st.className = "status " + (s.status === 7 || early ? "ok" : s.status === 2 ? "off" : "busy");
+    if (s.status === 7 && !document.body.classList.contains("welcomed")) { document.body.classList.add("welcomed"); try { localStorage.setItem("mesh.welcomed", "1"); } catch {} }
     this.q(".bar").hidden = !!s.device;
     this.q(".btnDisc").hidden = !s.device;
     this.q(".btnReconn").hidden = !this.last;
@@ -1681,6 +1682,26 @@ function setMode(m) {
 $("#btnEasy").onclick = () => setMode("easy");
 $("#btnAdvanced").onclick = () => setMode("advanced");
 $("#btnAdd").onclick = addPanel;
+if (localStorage.getItem("mesh.welcomed")) document.body.classList.add("welcomed");
+$("#btnHelp").onclick = showGuide;
+// Guía rápida: qué hay en cada pestaña, en pocas líneas.
+function showGuide() {
+  document.querySelector(".guideOv")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "bwOverlay guideOv";
+  ov.innerHTML = `<div class="bwBox trBox guide">
+    <div style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">❓ Guía rápida</b><span style="flex:1"></span><button class="small gClose">✕</button></div>
+    <h4>🔵 Conectar</h4><p>Enciende la radio, pulsa <b>Conectar mi radio</b> y elígela. Si pide PIN, sale en su pantalla (sin pantalla suele ser 123456). Con <b>➕ Añadir radio</b> puedes tener varias a la vez.</p>
+    <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados a una persona. ✓ = la radio lo envió; «entregado» = el otro lo recibió.</p>
+    <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶 Probar</b> comprueba si responde; <b>⋯</b> da más datos, traceroute y posición.</p>
+    <h4>🗺️ Mapa</h4><p>Dónde están las radios que comparten su posición.</p>
+    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo.</p>
+    <h4>Básico y Avanzado</h4><p>Básico enseña lo necesario con letra grande. Avanzado añade telemetría, configuración completa (con buscador), paquetes y control remoto de otras radios.</p>
+    <p class="mut">Puedes probarlo todo sin radio con «Probar sin radio (modo demo)».</p></div>`;
+  document.body.append(ov);
+  const close = () => ov.remove();
+  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".gClose")) close(); });
+}
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
 addPanel();
 setMode(app.mode);
