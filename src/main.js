@@ -2083,7 +2083,7 @@ $("#btnHelp").onclick = showGuide;
 // ☀️/🌙 Tema claro u oscuro (LS mesh.theme). El claro se lee mejor al sol.
 function applyTheme(t) {
   document.body.classList.toggle("light", t === "light");
-  $("#btnTheme").textContent = t === "light" ? "🌙" : "☀️";
+  $("#btnTheme").textContent = "◐"; $("#btnTheme").title = t === "light" ? "Pasar a tema oscuro" : "Pasar a tema claro (para el sol)";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#ffffff" : "#0f1720");
 }
 applyTheme(localStorage.getItem("mesh.theme"));
