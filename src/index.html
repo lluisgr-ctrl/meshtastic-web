@@ -110,6 +110,13 @@
   .nfBtn { display:none; flex:none; }
   .convHead { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); padding:8px 8px 3px; font-weight:600; }
   .convHead:first-child { padding-top:2px; }
+  .convHead { display:flex; align-items:center; gap:6px; }
+  .newChat { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; text-transform:none; letter-spacing:0; background:#203041; color:var(--text); }
+  .convEmpty { color:var(--mut); font-size:12px; padding:2px 8px 6px; }
+  .pickList { display:flex; flex-direction:column; gap:4px; max-height:60vh; overflow:auto; }
+  .pickItem { color:var(--text) !important; border:1px solid var(--line) !important; background:#1a2633 !important; padding:6px 10px !important; }
+  .pickItem .cprev { display:block; color:var(--mut); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pickItem .cside .reach { font-size:12px; white-space:nowrap; }
   .conv { justify-content:flex-start !important; gap:6px !important; }
   .conv .cmain { flex:1; }
   .cico { flex:none; display:inline-grid; place-items:center; width:22px; height:22px; font-size:10px; font-weight:700; color:#06140c; overflow:hidden; }

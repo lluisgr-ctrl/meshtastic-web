@@ -1084,8 +1084,14 @@ class Panel {
     // Canales arriba y contactos (privados) debajo, cada grupo con su título; dentro, el más reciente primero.
     const all = this.convList(), groups = [["Canales", all.filter((c) => c.key.startsWith("ch:"))], ["Contactos", all.filter((c) => c.key.startsWith("dm:"))]];
     for (const [title, list] of groups) {
-      if (!list.length) continue;
+      if (!list.length && title !== "Contactos") continue;
       const h = document.createElement("div"); h.className = "convHead"; h.textContent = title; el.append(h);
+      if (title === "Contactos") {
+        const nb = document.createElement("button"); nb.className = "newChat"; nb.textContent = "＋ Nuevo"; nb.title = "Empezar un chat privado con un nodo";
+        nb.onclick = (e) => { e.stopPropagation(); this.pickContact(); };
+        h.append(nb);
+        if (!list.length) { const em = document.createElement("div"); em.className = "convEmpty"; em.textContent = "Sin chats privados todavía"; el.append(em); }
+      }
     for (const c of list) {
       const b = document.createElement("button");
       b.className = "conv" + (c.key === this.state.current ? " on" : "");
@@ -1101,6 +1107,36 @@ class Panel {
       el.append(b);
     }
     }
+  }
+
+  // Elegir un nodo para empezar un chat privado (con buscador; favoritos y los que se oyen, primero).
+  pickContact() {
+    document.querySelector(".pickOv")?.remove();
+    const s = this.state;
+    const ov = document.createElement("div");
+    ov.className = "bwOverlay nodeSheet pickOv";
+    ov.innerHTML = `<div class="bwBox nsBox"><div class="nsHead"><b style="flex:1;font-size:17px">💬 Nuevo chat privado</b><button class="small nsClose">✕</button></div>
+      <input class="pickQ" type="search" placeholder="🔎 Buscar por nombre o ID" style="width:100%;margin:8px 0"><div class="pickList"></div></div>`;
+    document.body.append(ov);
+    const close = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".nsClose")) close(); });
+    const q = ov.querySelector(".pickQ"), box = ov.querySelector(".pickList");
+    const rk = (n) => ({ ok: 0, maybe: 1, no: 2 })[reach(n).cls];
+    const draw = () => {
+      const t = q.value.trim().toLowerCase();
+      const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum && (!t || `${n.longName || ""} ${n.shortName || ""} ${hexId(n.num)}`.toLowerCase().includes(t)))
+        .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || rk(a) - rk(b) || (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 60);
+      box.innerHTML = all.length ? "" : `<p class="mut">Ningún nodo coincide.</p>`;
+      for (const n of all) {
+        const rc = reach(n), b = document.createElement("button");
+        b.className = "conv isdm pickItem";
+        b.innerHTML = `<span class="cico dm">${esc((n.shortName || "?").slice(0, 4))}</span><span class="cmain"><span class="clabel">${n.fav ? "★ " : ""}${esc(n.shortName || hexId(n.num))}</span><span class="cprev">${esc(n.longName || "")}</span></span><span class="cside"><span class="reach ${rc.cls}">${rc.label}</span></span>`;
+        b.onclick = () => { close(); this.openConv("dm:" + n.num); };
+        box.append(b);
+      }
+    };
+    q.oninput = draw; draw();
+    if (!matchMedia("(pointer:coarse)").matches) q.focus();
   }
 
   renderChat() {
