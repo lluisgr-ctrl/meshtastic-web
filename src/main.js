@@ -17,10 +17,10 @@ const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Re
 const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
 const COLORS = ["#22c55e", "#f97316", "#a855f7", "#06b6d4"];
 const MAX_PANELS = 4;
-const ADV_TABS = new Set(["map", "telemetry", "config", "packets", "remote"]);
+const ADV_TABS = new Set(["telemetry", "config", "packets", "remote"]);
 // Por defecto, modo Basic. Simple/Advanced solo aparecen si se marca "Más opciones" (se recuerda).
-const showModes = localStorage.getItem("mesh.showModes") === "1";
-const app = { mode: showModes ? localStorage.getItem("mesh.mode") || "simple" : "easy", panels: [] };
+// Dos modos: Básico (interno "easy") y Avanzado. El antiguo modo Simple pasa a Básico.
+const app = { mode: localStorage.getItem("mesh.mode") === "advanced" ? "advanced" : "easy", panels: [] };
 const $ = (s) => document.querySelector(s);
 
 // =====================================================================
@@ -72,7 +72,6 @@ class Panel {
     this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); setTimeout(updateKeepAlive, 500); };
     this.q(".btnReconn").onclick = () => this.reconnectNow();
     // Basic y Simple: botón de mapa en la cabecera (abre/cierra el mapa con los nodos).
-    this.q(".btnMap").onclick = () => { this.setTab(this.state.tab === "map" ? "chat" : "map"); setTimeout(() => this.map?.invalidateSize(), 50); };
     this.q(".nodeRefresh").onclick = async () => {
       const s = this.state;
       if (!this.ready()) return this.toast("Espera a que la radio esté Lista");
@@ -120,14 +119,19 @@ class Panel {
     };
     this.q(".btnClear").onclick = () => { if (confirm("¿Borrar todos los mensajes guardados de esta radio?")) { for (const k of Object.keys(this.state.convs)) this.state.convs[k] = []; saveMessages(this); this.renderAll(); } };
     this.q(".btnQr").onclick = () => openQrImport(this);
-    this.q(".btnImport").onclick = () => this.q(".importFile").click();
-    this.q(".btnFavExp").onclick = () => exportFavorites(this);
-    this.q(".btnFavImp").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.q(".favFile").click(); };
-    this.q(".btnChExp").onclick = () => exportChannels(this);
-    this.q(".btnChImp").onclick = () => { if (!this.ready()) return this.toast("Conecta una radio primero"); this.q(".chFile").click(); };
-    this.q(".chFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importChannelsFile(this, f); };
-    this.q(".favFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importFavoritesFile(this, f); };
-    this.q(".importFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importOfficial(f); };
+    // Exportar… (menú) e Importar archivo… (detecta qué es).
+    this.q(".btnExpMenu").onclick = () => { const m = this.q(".expMenu"); m.hidden = !m.hidden; };
+    this.qa(".expMenu [data-exp]").forEach((b) => (b.onclick = () => {
+      if (!this.ready()) return this.toast("Conecta una radio primero");
+      this.q(".expMenu").hidden = true;
+      const k = b.dataset.exp;
+      if (k === "json" || k === "cfg") Adv.exportConfig(this, k);
+      else if (k === "canales") exportChannels(this);
+      else exportFavorites(this);
+    }));
+    this.q(".btnImpAny").onclick = () => { this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
+    this.q(".anyFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) this.importAny(f); };
+    this.q(".btnAviso").onclick = () => (this.ready() ? Adv.openLocalButton(this) : this.toast("Conecta una radio primero"));
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
     nf.value = localStorage.getItem("mesh.nodeFilter") || "2";
@@ -164,8 +168,7 @@ class Panel {
 
   setTab(t) {
     nodePreview(null);
-    if (app.mode !== "advanced" && ADV_TABS.has(t) && t !== "map") t = "chat";
-    if (app.mode === "easy" && t === "radio") t = "chat";
+    if (app.mode !== "advanced" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
     this.saveUi();
     if (t === "chat") delete this.state.unread[this.state.current];
@@ -173,6 +176,7 @@ class Panel {
     this.qa(".view").forEach((v) => (v.hidden = v.dataset.view !== t));
     if (t === "config") Adv.renderConfig(this);
     if (t === "remote") Rem.renderRemoteTab(this);
+    if (t === "map") setTimeout(() => this.map?.invalidateSize(), 50);
     this.renderAll();
   }
 
@@ -480,6 +484,24 @@ class Panel {
   }
 
   // Importa los chats de una copia de la base de datos de la app oficial Meshtastic (Android).
+  // Un solo «Importar archivo…»: mira qué es el archivo y abre la pantalla que toca.
+  async importAny(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const head = new TextDecoder().decode(buf.slice(0, 16));
+    if (head.startsWith("SQLite format 3") || /\.(db|sqlite)$/i.test(file.name)) return this.importOfficial(file);
+    let text = null, data = null;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch {}
+    if (text) try { data = JSON.parse(text); } catch {}
+    const asFile = () => new File([buf], file.name);
+    if (!this.ready()) return this.toast("Conecta una radio primero (estado Lista)");
+    if (data?.tipo === "meshtastic-favoritos") return importFavoritesFile(this, asFile());
+    if (data?.tipo === "meshtastic-canales") return importChannelsFile(this, asFile());
+    if (data && (data.config || data.modulos || data.canales)) return Adv.restoreFromBuffer(this, buf, file.name);
+    if (text && /meshtastic\.org\/e\//.test(text)) return importChannelsFile(this, asFile());
+    if (text && /meshtastic\.org\/v\//.test(text)) return importFavoritesFile(this, asFile());
+    return Adv.restoreFromBuffer(this, buf, file.name); // .cfg de la app oficial (binario)
+  }
+
   async importOfficial(file) {
     let res;
     try { res = parseOfficialBackup(await file.arrayBuffer()); } catch (e) { return alert("No se pudo leer el archivo: " + e.message); }
@@ -852,7 +874,6 @@ class Panel {
     if (s.tab === "nodes") this.renderNodes();
     if (s.tab === "radio") this.renderRadio();
     if (s.tab === "map") Adv.renderMap(this);
-    this.q(".btnMap").classList.toggle("on", s.tab === "map");
     if (app.mode === "advanced") {
       if (s.tab === "telemetry") Adv.renderTelemetry(this);
       if (s.tab === "packets") Adv.renderPackets(this);
@@ -1064,10 +1085,24 @@ class Panel {
       card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}</div>
         <div class="esub">${esc(n.longName || "")}</div>
         <div class="estate"><span class="reach ${rc.cls}">${rc.label}</span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}</div>${test}</div>
-        <div class="ebtns"><button class="msgbtn">💬 Mensaje</button><button class="etestbtn">📶 Probar</button></div>`;
+        <div class="ebtns"><button class="msgbtn">💬 Mensaje</button><button class="etestbtn">📶 Probar</button><button class="emorebtn" title="Más datos y pruebas de este nodo">${this.eOpen?.has(n.num) ? "▲ Menos" : "⋯ Más"}</button></div>`;
+      // Ficha ampliada (lo que antes era el modo Simple): señal, modelo, traceroute y posición.
+      if (this.eOpen?.has(n.num)) {
+        const hw = HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] || "";
+        const more = document.createElement("div");
+        more.className = "emore";
+        more.innerHTML = `<div>${n.snr !== undefined ? snrHtml(n.snr) + " " + rssiHtml(n.rssi) : '<span class="mut">Sin datos de señal</span>'}${hw ? ` · ${esc(hw)}` : ""} · <span class="mut">${hexId(n.num)}</span></div>`;
+        const b = document.createElement("div");
+        b.className = "btns";
+        b.append(tbtn("🧭 Traceroute", "Ver por qué nodos pasa la señal", () => this.probe(n, "trace")), tbtn("📍 Posición", "Pedir su posición", () => this.probe(n, "pos")));
+        more.append(b);
+        more.insertAdjacentHTML("beforeend", resHtml(n));
+        card.querySelector(".emain").append(more);
+      }
       card.querySelector(".estar").onclick = () => this.toggleFav(n);
       card.querySelector(".msgbtn").onclick = () => this.openConv("dm:" + n.num);
       card.querySelector(".etestbtn").onclick = () => this.probe(n, "ping");
+      card.querySelector(".emorebtn").onclick = () => { const o = (this.eOpen ||= new Set()); o.has(n.num) ? o.delete(n.num) : o.add(n.num); this.renderNodes(); };
       const mb = card.querySelector(".emap");
       if (mb) mb.onclick = () => { this.mapFocus = n.num; this.setTab("map"); };
       el.append(card);
@@ -1578,26 +1613,16 @@ function renderRadioTabs() {
 }
 
 function setMode(m) {
-  app.mode = m;
-  if (document.body.classList.contains("showmodes")) localStorage.setItem("mesh.mode", m);
-  document.body.classList.toggle("advanced", m === "advanced");
-  document.body.classList.toggle("easy", m === "easy");
-  $("#btnEasy").classList.toggle("on", m === "easy");
-  $("#btnSimple").classList.toggle("on", m === "simple");
-  $("#btnAdvanced").classList.toggle("on", m === "advanced");
+  app.mode = m === "advanced" ? "advanced" : "easy";
+  localStorage.setItem("mesh.mode", app.mode);
+  document.body.classList.toggle("advanced", app.mode === "advanced");
+  document.body.classList.toggle("easy", app.mode === "easy");
+  $("#btnEasy").classList.toggle("on", app.mode === "easy");
+  $("#btnAdvanced").classList.toggle("on", app.mode === "advanced");
   app.panels.forEach((p) => { p.setTab(p.state.tab); p.renderAll(); });
 }
 
 $("#btnEasy").onclick = () => setMode("easy");
-document.body.classList.toggle("showmodes", showModes);
-$("#chkModes").checked = showModes;
-$("#chkModes").onchange = (e) => {
-  const on = e.target.checked;
-  localStorage.setItem("mesh.showModes", on ? "1" : "0");
-  document.body.classList.toggle("showmodes", on);
-  setMode(on ? localStorage.getItem("mesh.mode") || "simple" : "easy");
-};
-$("#btnSimple").onclick = () => setMode("simple");
 $("#btnAdvanced").onclick = () => setMode("advanced");
 $("#btnAdd").onclick = addPanel;
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);

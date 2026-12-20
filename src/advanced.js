@@ -448,20 +448,26 @@ export function bindMaintenance(ctx) {
   ctx.q("#mShutdown").onclick = need(() => confirm("¿Apagar la radio? Tendrás que encenderla a mano.") && run(ctx, () => s().device.shutdown(2), "Apagado enviado"));
   ctx.q("#mResetNodes").onclick = need(() => confirm("¿Borrar la lista de nodos guardada en la radio?") && run(ctx, () => s().device.resetNodes(), "Lista de nodos borrada"));
   ctx.q("#mFactory").onclick = need(() => confirm("¿Restablecer TODA la configuración de fábrica? Se perderán canales y claves.") && confirm("¿Seguro? No se puede deshacer.") && run(ctx, () => s().device.factoryResetConfig(), "Restablecimiento enviado"));
-  ctx.q("#mExport").onclick = need(() => exportConfig(ctx, "json"));
-  ctx.q("#mExportCfg").onclick = need(() => exportConfig(ctx, "cfg"));
-  const fi = ctx.q("#mRestoreFile");
-  ctx.q("#mRestore").onclick = need(() => { fi.value = ""; fi.click(); });
-  fi.onchange = async () => {
-    const f = fi.files?.[0];
-    if (!f) return;
-    let data = null;
-    const buf = new Uint8Array(await f.arrayBuffer());
-    try { data = JSON.parse(new TextDecoder().decode(buf)); } catch {}
-    if (!data) { try { data = profileToData(buf); } catch { return ctx.toast("Ese archivo no es una copia válida (ni .json de esta app ni .cfg de la app oficial)"); } }
-    if (!data || (!data.config && !data.modulos && !data.canales)) return ctx.toast("Ese archivo no parece una copia de seguridad");
-    openRestore(ctx, data, f.name);
-  };
+}
+
+// Abre la pantalla de restaurar a partir de un archivo (.json de esta app o .cfg de la app oficial).
+export function restoreFromBuffer(ctx, buf, name) {
+  let data = null;
+  try { data = JSON.parse(new TextDecoder().decode(buf)); } catch {}
+  if (!data) { try { data = profileToData(buf); } catch { return ctx.toast("No reconozco ese archivo (ni copia .json, ni .cfg de la app oficial, ni canales, favoritos o chats)"); } }
+  if (!data || (!data.config && !data.modulos && !data.canales)) return ctx.toast("Ese archivo no parece una copia de seguridad");
+  openRestore(ctx, data, name);
+}
+
+// Botón de aviso de la radio conectada, en una ventana (desde la pestaña Radio).
+export function openLocalButton(ctx) {
+  document.querySelector(".bwOverlay")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "bwOverlay";
+  ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button><div class="bwIn"></div></div>`;
+  document.body.append(ov);
+  ov.querySelector(".bwClose").onclick = () => ov.remove();
+  renderButton(ctx, ov.querySelector(".bwIn"));
 }
 
 const serCfg = (v) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === "bigint" ? x.toString() : x instanceof Uint8Array ? { base64: b64(x) } : x)));
@@ -622,7 +628,7 @@ export function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-async function exportConfig(ctx, fmt = "json") {
+export async function exportConfig(ctx, fmt = "json") {
   const s = ctx.state;
   ctx.toast("Preparando la copia: leyendo mensajes predefinidos y tono…");
   const [canned, tono] = [await adminAsk(ctx, "getCannedMessageModuleMessagesRequest", "getCannedMessageModuleMessagesResponse"), await adminAsk(ctx, "getRingtoneRequest", "getRingtoneResponse")];

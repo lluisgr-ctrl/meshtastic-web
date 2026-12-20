@@ -23,7 +23,6 @@
   .mode button { border:0; border-radius:0; background:transparent; color:var(--mut); padding:6px 12px; }
   .moreopts { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--mut); white-space:nowrap; cursor:pointer; }
   .moreopts input { margin:0; }
-  body:not(.showmodes) .mode { display:none; }
   .mode button.on { background:var(--acc); color:#06140c; font-weight:600; }
   button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#203041; color:var(--text); border-radius:8px; padding:8px 14px; }
   button:disabled { opacity:.4; cursor:not-allowed; }
@@ -126,6 +125,13 @@
   .npreview { position:fixed; z-index:50; max-width:300px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:12px; line-height:1.5; box-shadow:0 8px 24px rgba(0,0,0,.5); pointer-events:none; }
   .npreview .mut { color:var(--mut); font-size:11px; }
   .bwOverlay { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
+  .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
+  .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
+  .expMenu { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; padding:8px; border:1px dashed var(--line); border-radius:8px; }
+  .emore { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); font-size:.92em; }
+  .emore .btns { margin:4px 0; }
+  body.easy .emore .pingline { display:block !important; }
+  .emorebtn { font-size:15px; }
   .bwBox { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px 16px; max-width:640px; width:100%; }
   .trSplash { align-items:center; }
   .trBox { max-width:520px; }
@@ -305,9 +311,8 @@
   /* Modo Basic: solo conectar, leer y escribir. Letra y botones grandes. */
   .onlyeasy { display:none; }
   body.easy .onlyeasy { display:inline; }
-  .btnMap.on { background:var(--acc); color:#06140c; } body.advanced .btnMap { display:none; } body.easy .noeasy { display:none !important; }
-  body.easy #btnAdd, body.easy .btnReconn, body.easy .btnUsb, body.easy .btnDemo, body.easy .support,
-  body.easy .tabs [data-tab="radio"], body.easy .chatTitle .kind, body.easy .clearConv, body.easy .delConv,
+  body.easy .noeasy { display:none !important; }
+  body.easy .chatTitle .kind,
   body.easy .nodebar, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
   body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle > span:nth-child(2) { display:none !important; }
   body.easy .panel { font-size:17px; }
@@ -354,11 +359,9 @@
   <h1>📡 Mesh LoRa <small style="font-size:11px;font-weight:400;opacity:.6" title="Versión de la app">v__VERSION__</small></h1>
   <button id="btnInstall" class="small primary" hidden title="Instalar como app en este dispositivo">📲 Instalar app</button>
   <button id="btnAdd" class="small" title="Conectar otra radio en pantalla partida">➕ Añadir radio</button>
-  <label class="moreopts" title="Muestra los modos Simple y Advanced (se recuerda)"><input type="checkbox" id="chkModes"> Más opciones</label>
   <div class="mode" role="group" aria-label="Modo">
-    <button id="btnEasy" title="Lo mínimo: conectar, leer y escribir mensajes">Basic</button>
-    <button id="btnSimple" class="on">Simple</button>
-    <button id="btnAdvanced">Advanced</button>
+    <button id="btnEasy" title="Lo necesario: mensajes, nodos, mapa y estado de la radio, con letra grande">Básico</button>
+    <button id="btnAdvanced" title="Todo: configuración, telemetría, paquetes, control remoto y mantenimiento">Avanzado</button>
   </div>
 </header>
 
@@ -369,7 +372,7 @@
 <section class="panel">
   <div class="phead">
     <span class="dot"></span><span class="pname">Radio sin conectar</span>
-    <button class="btnMap small" title="Ver los nodos en el mapa">🗺️<span class="lbl"> Mapa</span></button><span class="pkind"></span>
+    <span class="pkind"></span>
     <span class="selfstats"></span>
     <span class="sp"></span>
     <span class="status off">Desconectado</span>
@@ -393,8 +396,8 @@
 
   <nav class="tabs">
     <button data-tab="chat" class="on">💬 Mensajes</button>
-    <button data-tab="nodes">👥 <span class="noeasy">Nodos</span><span class="onlyeasy">Personas</span> <span class="nodeCount"></span></button>
-    <button data-tab="map" class="adv">🗺️ Mapa</button>
+    <button data-tab="nodes">👥 Nodos <span class="nodeCount"></span></button>
+    <button data-tab="map">🗺️ Mapa</button>
     <button data-tab="telemetry" class="adv">📈 Telemetría</button>
     <button data-tab="config" class="adv">🛠️ Configuración</button>
     <button data-tab="packets" class="adv">📦 Paquetes</button>
@@ -453,37 +456,37 @@
     <section class="view scroll" data-view="remote" hidden><div id="remoteTab"></div></section>
 
     <section class="view scroll" data-view="radio" hidden>
-      <h3>Mi radio</h3>
-      <p class="btns"><button class="btnTx small danger" hidden title="Deja la radio solo escuchando (sin emitir). Útil para cambiar la antena.">📴 Apagar emisión (TX)</button></p>
-      <table class="radioInfo"></table>
-      <p class="btns">
-        <button class="btnNotif small">Activar notificaciones</button>
-        <button class="btnClear small">Borrar mensajes guardados</button>
-        <button class="btnQr small primary" title="Escanea el QR de canales de Meshtastic (o de un contacto) y elige qué añadir a la radio">📷 Añadir canales desde QR</button>
-        <button class="btnImport small" title="Trae los chats de la app oficial Meshtastic (Android): Ajustes › Copia de seguridad de la base de datos, y elige aquí ese archivo .db">📥 Importar chats de la app oficial</button>
-        <input type="file" class="importFile" accept=".db,.sqlite,application/octet-stream,application/x-sqlite3" hidden>
-        <button class="btnFavExp small" title="Descarga la lista de favoritos de esta radio (con su clave pública y su enlace de contacto)">⭐ Exportar favoritos</button>
-        <button class="btnFavImp small" title="Elige un archivo …_favoritos.json (o con enlaces meshtastic.org/v/#…) y añade esos nodos como favoritos en esta radio">⭐ Importar favoritos</button>
-        <input type="file" class="favFile" hidden>
-        <button class="btnChExp small" title="Descarga los canales de esta radio con sus contraseñas (claves) y ajustes, en un archivo con el nombre de la radio">📻 Exportar canales</button>
-        <button class="btnChImp small" title="Elige un archivo …_canales.json (o con un enlace meshtastic.org/e/#…) y elige qué canales añadir o si reemplazar todos">📻 Importar canales</button>
-        <input type="file" class="chFile" hidden>
-      </p>
-      <div class="adv">
-        <h3>Mantenimiento</h3>
+      <details class="rgrp" open><summary>📟 Estado de la radio</summary>
+        <table class="radioInfo"></table>
+        <p class="btns"><button class="btnTx small danger" hidden title="Deja la radio solo escuchando (sin emitir). Útil para cambiar la antena.">📴 Apagar emisión (TX)</button>
+          <button class="btnNotif small">🔔 Activar notificaciones</button>
+          <button class="btnAviso small adv" title="Configura un pulsador conectado a esta radio para enviar un aviso al canal principal">🔘 Botón de aviso</button></p>
+      </details>
+      <details class="rgrp" open><summary>📻 Canales, contactos y copias</summary>
         <p class="btns">
-          <button id="mExport" class="small" title="Descarga un archivo con toda la configuración y los canales (con claves) de la radio">💾 Copia de seguridad (JSON)</button>
-          <button id="mExportCfg" class="small" title="Descarga la configuración completa en el formato de la app oficial de Meshtastic (Configuración de radio › Importar configuración)">📤 Copia para app oficial (.cfg)</button>
-          <button id="mRestore" class="small" title="Elige una copia (.json de esta app o .cfg de la app oficial) y vuelve a meter en la radio lo que marques">♻️ Restaurar copia (.json o .cfg)</button>
-          <input type="file" id="mRestoreFile" hidden>
+          <button class="btnQr small primary" title="Escanea el QR de canales de Meshtastic (o de un contacto) y elige qué añadir a la radio">📷 Leer QR de canales o contacto</button>
+          <button class="btnExpMenu small" title="Guardar en un archivo (con el nombre de la radio): copia completa, formato de la app oficial, solo canales o solo favoritos">📤 Exportar…</button>
+          <button class="btnImpAny small" title="Elige un archivo y la app detecta qué es: copia completa (.json), copia de la app oficial (.cfg), canales, favoritos o chats de la app oficial (.db)">📥 Importar archivo…</button>
+          <input type="file" class="anyFile" hidden>
+        </p>
+        <div class="expMenu" hidden>
+          <button class="small" data-exp="json" title="Toda la configuración, canales, claves, módulos, tono, mensajes predefinidos y posición fija">💾 Copia completa (.json)</button>
+          <button class="small" data-exp="cfg" title="La misma copia en el formato de la app oficial (Configuración de radio › Importar configuración)">📲 Copia para la app oficial (.cfg)</button>
+          <button class="small" data-exp="canales" title="Solo los canales, con sus contraseñas">📻 Solo canales</button>
+          <button class="small" data-exp="favoritos" title="Solo los favoritos (y esta radio), con sus claves públicas">⭐ Solo favoritos</button>
+        </div>
+        <p class="mut small">📥 Importar entiende: copias .json de esta app, .cfg de la app oficial, archivos de canales o favoritos, enlaces meshtastic.org y la copia de chats .db de la app oficial (Ajustes › Copia de seguridad de la base de datos).</p>
+      </details>
+      <details class="rgrp adv"><summary>🧰 Mantenimiento</summary>
+        <p class="btns">
+          <button class="btnClear small">🗑️ Borrar mensajes guardados</button>
           <button id="mReboot" class="small">🔄 Reiniciar</button>
           <button id="mShutdown" class="small">⏻ Apagar</button>
           <button id="mResetNodes" class="small danger">🧹 Borrar lista de nodos</button>
           <button id="mFactory" class="small danger">⚠️ Restablecer de fábrica</button>
         </p>
-      </div>
-      <h3>Registro</h3>
-      <div class="log"></div>
+      </details>
+      <details class="rgrp"><summary>📜 Registro</summary><div class="log"></div></details>
     </section>
   </div>
   <div class="toast" hidden></div>
