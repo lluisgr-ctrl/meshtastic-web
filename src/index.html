@@ -331,7 +331,7 @@
   fieldset.sub legend { color:var(--mut); font-size:13px; }
   .chan { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px; }
   .chhead { font-weight:600; display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .savebar { position:sticky; bottom:0; padding:10px 0; background:var(--bg); margin-bottom:10px; }
+  .savebar { position:sticky; bottom:0; padding:8px 0; background:var(--bg); margin-bottom:10px; border-top:1px solid var(--line); box-shadow:0 -8px 12px -6px #000a; z-index:2; }
   /* Remoto */
   .ra-row { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; }
   .ra-col { flex:1 1 200px; min-width:0; }
@@ -457,7 +457,8 @@
     .msg { max-width:90%; }
     .cfg { flex-direction:column; } .cfgNav { width:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; border-right:0; border-bottom:1px solid var(--line); }
     .navg { display:none; } .cfgNav button { white-space:nowrap; } .cfgSearch { flex:0 0 130px !important; max-width:130px; margin:0 4px 0 0; width:130px !important; }
-    .frow { grid-template-columns:1fr; gap:2px; }
+    .frow { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; font-size:13px; } .frow input, .frow select { min-width:0; width:100%; padding:5px 6px; }
+    .frow.check { grid-template-columns:minmax(0,1fr) auto; }
   }
 </style>
 </head>

@@ -165,7 +165,7 @@ export function renderPackets(ctx) {
 export function renderConfigNav(ctx) {
   const nav = ctx.q("#cfgNav");
   const groups = [["Mi nodo", { user: "Usuario", channels: "Canales", fixedpos: "Posición fija", button: "🔘 Botón de aviso" }], ["Radio", CONFIG_SECTIONS], ["Módulos", MODULE_SECTIONS]];
-  nav.innerHTML = `<input class="cfgSearch" type="search" placeholder="🔎 Buscar ajuste" value="${ctx.esc(ctx.cfgQuery || "")}">` + groups.map(([g, items]) => `<div class="navg">${g}</div>` + Object.entries(items).map(([k, v]) => `<button data-sec="${k}" class="${k === ctx.cfgSection && !ctx.cfgQuery ? "on" : ""}">${v}</button>`).join("")).join("");
+  nav.innerHTML = `<input class="cfgSearch" type="search" placeholder="🔎 Buscar" title="Buscar un ajuste por nombre o explicación" value="${ctx.esc(ctx.cfgQuery || "")}">` + groups.map(([g, items]) => `<div class="navg">${g}</div>` + Object.entries(items).map(([k, v]) => `<button data-sec="${k}" class="${k === ctx.cfgSection && !ctx.cfgQuery ? "on" : ""}">${v}</button>`).join("")).join("");
   nav.querySelectorAll("button").forEach((b) => (b.onclick = () => { ctx.cfgSection = b.dataset.sec; ctx.cfgQuery = ""; renderConfig(ctx); }));
   const inp = nav.querySelector(".cfgSearch");
   inp.oninput = () => { ctx.cfgQuery = inp.value; nav.querySelectorAll("button").forEach((b) => b.classList.toggle("on", !inp.value && b.dataset.sec === ctx.cfgSection)); if (inp.value.trim()) renderSearch(ctx); else renderConfig(ctx); };
