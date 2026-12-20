@@ -138,6 +138,7 @@ class Panel {
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
+      if (e.target.closest(".muteConv")) return this.toggleMute(this.state.current);
       if (e.target.closest(".delConv")) {
         // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
         const s = this.state, k = s.current;
@@ -197,10 +198,31 @@ class Panel {
     return app.panels.length < 2 || app.active === this;
   }
 
+  // Marca una conversación como leída y recuerda cuántos había sin leer, para la línea «N nuevos».
+  readConv(key) {
+    const n = this.state.unread[key];
+    if (n) this.newMark = { key, n, scroll: true };
+    else if (this.newMark?.key !== key) this.newMark = null;
+    delete this.state.unread[key];
+  }
+
+  // Conversaciones silenciadas (sin aviso del sistema ni número en el icono). Por radio.
+  mutedKey() { return "mesh.muted." + (this.state.myNum || 0); }
+  isMuted(key) { try { return JSON.parse(localStorage.getItem(this.mutedKey()) || "[]").includes(key); } catch { return false; } }
+  toggleMute(key) {
+    let l = []; try { l = JSON.parse(localStorage.getItem(this.mutedKey()) || "[]"); } catch {}
+    const on = !l.includes(key);
+    l = on ? [...l, key] : l.filter((k) => k !== key);
+    localStorage.setItem(this.mutedKey(), JSON.stringify(l));
+    this.toast(on ? "🔕 Silenciado" : "🔔 Avisos activados");
+    this.renderAll();
+  }
+  unreadTotal() { return Object.entries(this.state.unread).reduce((a, [k, n]) => a + (this.isMuted(k) ? 0 : n), 0); }
+
   // Al volver a ver la conversación abierta, se marca como leída.
   markSeen() {
     const s = this.state;
-    if (s.tab === "chat" && this.inFocus() && s.unread[s.current]) { delete s.unread[s.current]; updateAppBadge(); this.renderSoon(); }
+    if (s.tab === "chat" && this.inFocus() && s.unread[s.current]) { this.readConv(s.current); updateAppBadge(); this.renderSoon(); }
   }
 
   setTab(t) {
@@ -208,7 +230,7 @@ class Panel {
     if (app.mode !== "advanced" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
     this.saveUi();
-    if (t === "chat") delete this.state.unread[this.state.current];
+    if (t === "chat") this.readConv(this.state.current);
     this.qa(".tabs button[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     this.q(".tabMore").classList.toggle("on", ADV_TABS.has(t));
     this.q(".moreMenu").hidden = true;
@@ -538,7 +560,7 @@ class Panel {
     // (en el móvil solo se ve una) o la app en segundo plano / pantalla apagada.
     const seeing = s.tab === "chat" && s.current === key && this.inFocus();
     if (!mine && !seeing) { s.unread[key] = (s.unread[key] || 0) + 1; updateAppBadge(); }
-    if (!mine && document.hidden) notify(this.nodeName(p.from), msg.text);
+    if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
   }
@@ -991,7 +1013,7 @@ class Panel {
   }
   openConv(key) {
     this.state.current = key;
-    delete this.state.unread[key];
+    this.readConv(key);
     if (this.chatList && isNarrow()) { try { history.pushState({ meshChat: 1 }, ""); this._pushed = true; } catch {} }
     this.chatList = false;
     this.setTab("chat");
@@ -1139,7 +1161,7 @@ class Panel {
   }
 
   renderChatBadge() {
-    const total = Object.values(this.state.unread).reduce((a, b) => a + b, 0);
+    const total = this.unreadTotal();
     const b = this.q('.tabs [data-tab="chat"]');
     if (b) b.innerHTML = '<i>💬</i><span class="tl">Mensajes</span>' + (total ? ` <span class="badge tabbadge">${total > 99 ? "99+" : total}</span>` : "");
     updateAppBadge();
@@ -1170,7 +1192,9 @@ class Panel {
       const isCh = c.key.startsWith("ch:"), name = c.label.replace(/^[#@] /, "");
       const ico = isCh ? `<span class="cico ch" title="Canal (grupo)">#</span>` : `<span class="cico dm" title="Contacto (privado)">${esc(name.slice(0, 4))}</span>`;
       b.classList.add(isCh ? "isch" : "isdm");
-      b.innerHTML = `${ico}<span class="cmain"><span class="clabel">${esc(name)}</span><span class="cprev">${esc(prev)}</span></span><span class="cside">${last ? `<span class="ctime">${esc(fmtTime(last.time))}</span>` : ""}${u ? `<span class="badge">${u}</span>` : ""}</span>`;
+      const mu = this.isMuted(c.key);
+      if (mu) b.classList.add("muted");
+      b.innerHTML = `${ico}<span class="cmain"><span class="clabel">${esc(name)}${mu ? ` <span class="mutedIco" title="Silenciado">🔕</span>` : ""}</span><span class="cprev">${esc(prev)}</span></span><span class="cside">${last ? `<span class="ctime">${esc(fmtTime(last.time))}</span>` : ""}${u ? `<span class="badge">${u}</span>` : ""}</span>`;
       if (c.title) b.title = c.title;
       b.onclick = () => this.openConv(c.key);
       el.append(b);
@@ -1216,7 +1240,18 @@ class Panel {
     box.innerHTML = "";
     if (!list.length) box.innerHTML = `<p class="empty">${s.device ? "Aún no hay mensajes aquí." : "Conecta tu radio para empezar a chatear."}</p>`;
     let lastDay = "";
-    for (const m of list) {
+    // Línea «N nuevos» antes del primer mensaje que no habías leído.
+    let newAt = -1, newSep = null;
+    if (this.newMark?.key === s.current) {
+      let c = 0;
+      for (let i = list.length - 1; i >= 0; i--) if (!list[i].mine && ++c === this.newMark.n) { newAt = i; break; }
+    }
+    for (const [mi, m] of list.entries()) {
+      if (mi === newAt) {
+        newSep = document.createElement("div"); newSep.className = "newsep";
+        newSep.textContent = this.newMark.n === 1 ? "1 mensaje nuevo" : this.newMark.n + " mensajes nuevos";
+        box.append(newSep);
+      }
       // Separador de día («Hoy», «Ayer», «lun 18 dic») cuando cambia la fecha.
       const day = m.time ? new Date(m.time).toDateString() : "";
       if (day && day !== lastDay) {
@@ -1293,7 +1328,13 @@ class Panel {
       box.append(div);
     }
     const stick = atBottom || list.length < 3 || Date.now() < (this.stickBottom || 0);
-    if (stick) box.scrollTop = box.scrollHeight;
+    if (newSep && this.newMark.scroll && box.clientHeight) {
+      // Al abrir: si los nuevos no caben, se muestra desde la línea «nuevos» en vez de abajo del todo.
+      this.newMark.scroll = false;
+      box.scrollTop = box.scrollHeight;
+      const dy = newSep.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      if (dy < 0) box.scrollTop += dy - 8;
+    } else if (stick) box.scrollTop = box.scrollHeight;
     else if (this._jumpKey === s.current && list.length > (this._jumpLen || 0)) this.jumpNew = (this.jumpNew || 0) + list.slice(this._jumpLen).filter((x) => !x.mine).length;
     if (this._jumpKey !== s.current) this.jumpNew = 0;
     this._jumpKey = s.current; this._jumpLen = list.length;
@@ -1304,7 +1345,7 @@ class Panel {
       const ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const to = t === "dm" ? "🔒 " + this.nodeName(Number(v)) : "# " + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v));
       const kind = t === "dm" ? "privado" : `canal ${v} · grupo`;
-      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
     this.q(".sendBtn").disabled = !this.ready();
@@ -1867,7 +1908,7 @@ function renderRadioTabs() {
   nav.innerHTML = "";
   for (const p of app.panels) {
     const b = document.createElement("button");
-    const unread = Object.values(p.state.unread).reduce((a, c) => a + c, 0);
+    const unread = p.unreadTotal();
     b.className = p === app.active ? "on" : "";
     b.style.borderColor = p.color;
     if (p === app.active) b.style.background = `color-mix(in srgb, ${p.color} 45%, var(--panel))`;
@@ -2089,7 +2130,7 @@ window.addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
 
 // Número en el icono de la app instalada (Android/PC) con el total de mensajes sin leer.
 function updateAppBadge() {
-  const total = app.panels.reduce((a, p) => a + Object.values(p.state.unread).reduce((x, y) => x + y, 0), 0);
+  const total = app.panels.reduce((a, p) => a + p.unreadTotal(), 0);
   try { total ? navigator.setAppBadge?.(total) : navigator.clearAppBadge?.(); } catch {}
 }
 // Aviso del sistema con la app en segundo plano. En Android hay que hacerlo a través del service worker.
