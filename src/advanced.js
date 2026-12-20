@@ -106,6 +106,19 @@ export function renderMap(ctx) {
     pts.push([n.lat, n.lon]);
     if (ctx.mapFocus === n.num) { ctx.mapFocus = null; ctx.map._fitted = true; ctx.map.setView([n.lat, n.lon], 14); setTimeout(() => m.openPopup(), 100); }
   }
+  // 〰 Rastros de los nodos que se mueven (si no están ocultos).
+  const trailsOn = localStorage.getItem("mesh.trails") !== "0";
+  ctx.q(".btnTrail")?.classList.toggle("on", trailsOn);
+  let nTrails = 0;
+  if (trailsOn) for (const n of s.nodes.values()) {
+    const t = n.trail;
+    if (!t || t.length < 2) continue;
+    nTrails++;
+    const hue = (n.num * 47) % 360, col = `hsl(${hue} 80% 55%)`;
+    ctx.layer.addLayer(L.polyline(t.map((x) => [x[1], x[2]]), { color: col, weight: 3, opacity: 0.75, dashArray: "6 4" })
+      .bindTooltip(`〰 ${ctx.esc(ctx.nodeName(n.num))}: ${t.length} posiciones desde las ${new Date(t[0][0]).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`, { sticky: true }));
+    ctx.layer.addLayer(L.circleMarker([t[0][1], t[0][2]], { radius: 4, color: col, fillColor: col, fillOpacity: 1, weight: 1 }).bindTooltip(`Inicio del rastro de ${ctx.esc(ctx.nodeName(n.num))}`));
+  }
   // Líneas de vecinos (si los nodos envían Neighbor Info)
   for (const [from, list] of s.neighbors) {
     const a = s.nodes.get(from);
@@ -124,7 +137,7 @@ export function renderMap(ctx) {
   }
   // Ruta del traceroute: ida (naranja, continua) y vuelta (azul, discontinua). Los nodos sin posición se saltan.
   const nw = s.wpts?.size || 0;
-  let info = (pts.length ? `${pts.length} nodos en el mapa` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · 📌 ${nw}` : "");
+  let info = (pts.length ? `${pts.length} nodos en el mapa` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · 📌 ${nw}` : "") + (nTrails ? ` · 〰 ${nTrails}` : "");
   const R = ctx.mapRoute;
   ctx.q(".btnRouteOff").hidden = !R;
   if (R) {

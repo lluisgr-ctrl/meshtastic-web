@@ -184,6 +184,7 @@ class Panel {
     this.q(".btnFit").onclick = () => Adv.fitMap(this);
     this.q(".btnMe").onclick = () => Adv.locateMe(this);
     this.q(".btnWpt").onclick = () => Wp.startAddWpt(this);
+    this.q(".btnTrail").onclick = () => { const off = localStorage.getItem("mesh.trails") === "0"; localStorage.setItem("mesh.trails", off ? "1" : "0"); this.toast(off ? "〰 Rastros visibles" : "Rastros ocultos"); Adv.renderMap(this); };
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
@@ -348,7 +349,7 @@ class Panel {
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
       if (st === 7 && localStorage.getItem("mesh.phoneGps." + s.myNum) && !this.pgps) this.startPhoneGps();
-      if (st === 7) { this.loadFirstSeen(); this.loadSig(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
+      if (st === 7) { this.loadFirstSeen(); this.loadSig(); this.loadTrail(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -394,7 +395,7 @@ class Panel {
     });
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onWaypointPacket.subscribe((p) => Wp.onWaypoint(this, p));
-    ev.onPositionPacket.subscribe((p) => { Object.assign(this.getNode(p.from), posFields(p.data)); this.renderSoon(); });
+    ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) this.addTrail(p.from, f.lat, f.lon); this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
       if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; }
       if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
@@ -1580,6 +1581,30 @@ class Panel {
 
   // Personas en modo Basic: nombre corto grande, nombre largo debajo, estado claro, ★, Probar y Mensaje.
   // Avanzado: señal, batería, aparato y rol en una línea pequeña.
+  // 〰 Rastro: posiciones recibidas de cada nodo (si se ha movido más de 15 m), 48 h, por radio (LS mesh.trail.<myNum>).
+  addTrail(num, lat, lon) {
+    const n = this.getNode(num), t = (n.trail ||= []), last = t.at(-1);
+    if (last && distKm(last[1], last[2], lat, lon) < 0.015) { last[0] = Date.now(); return; }
+    t.push([Date.now(), lat, lon]);
+    const cut = Date.now() - 48 * 3600e3;
+    while (t.length > 300 || (t.length && t[0][0] < cut)) t.shift();
+    if (this._trailT) return;
+    this._trailT = setTimeout(() => {
+      this._trailT = null;
+      const out = {};
+      for (const x of this.state.nodes.values()) if (x.trail?.length > 1) out[x.num] = x.trail;
+      try { localStorage.setItem("mesh.trail." + this.state.myNum, JSON.stringify(out)); } catch {}
+    }, 20000);
+  }
+  loadTrail() {
+    const s = this.state;
+    if (this._trailLoaded === s.myNum) return;
+    this._trailLoaded = s.myNum;
+    let d = {}; try { d = JSON.parse(localStorage.getItem("mesh.trail." + s.myNum) || "{}"); } catch {}
+    const cut = Date.now() - 48 * 3600e3;
+    for (const [num, t] of Object.entries(d)) { const n = this.getNode(Number(num)); n.trail = [...t.filter((x) => x[0] > cut), ...(n.trail || [])].slice(-300); }
+  }
+
   // El historial de señal se guarda por radio (LS mesh.sig.<myNum>), como mucho cada 30 s.
   saveSigSoon() {
     if (this._sigT) return;

@@ -103,6 +103,13 @@ export class DemoTransport {
     if (!localStorage.getItem("mesh.demoNoComplete")) this._emit({ payloadVariant: { case: "configCompleteId", value: configId } });
     this._timer = setInterval(() => this._fakeIncoming(), 15000);
     this._timer2 = setInterval(() => this._fakeTelemetry(), 4000);
+    // Demo: el «Coche Luis» se mueve y manda su posición (para ver el rastro en el mapa).
+    this._timer3 = setInterval(() => {
+      const c = FAKE_NODES.find((x) => x.shortName === "COCH"); if (!c) return;
+      c.lat += 0.0012 + Math.random() * 0.0005; c.lon += (Math.random() - 0.3) * 0.0012;
+      const pos = create(M.PositionSchema, { latitudeI: Math.round(c.lat * 1e7), longitudeI: Math.round(c.lon * 1e7), time: Math.trunc(Date.now() / 1000) });
+      this._emit({ payloadVariant: { case: "packet", value: { from: c.num, to: BROADCAST, id: rand(), channel: 0, rxSnr: c.snr, hopStart: 3, hopLimit: 2, payloadVariant: { case: "decoded", value: { portnum: 3, payload: toBinary(M.PositionSchema, pos) } } } } });
+    }, 3000);
     for (let i = 0; i < 4; i++) this._fakeTelemetry();
     this._selfTelemetry();
     setTimeout(() => this._fakeIncoming(), 2500);
@@ -221,7 +228,7 @@ export class DemoTransport {
 
   async disconnect() {
     clearInterval(this._timer);
-    clearInterval(this._timer2);
+    clearInterval(this._timer2); clearInterval(this._timer3);
     if (this._closed) return;
     this._ctl.enqueue({ type: "status", data: { status: 2, reason: "user" } });
     this._closed = true;
