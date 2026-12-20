@@ -14,9 +14,9 @@ const FAKE_NODES = [
 const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍"];
 
 export class DemoTransport {
-  constructor() {
+  constructor(n) {
     this._closed = false;
-    this.n = ++demoCount;
+    this.n = n || ++demoCount; // al reconectar la demo vuelve la misma radio
     this.pubKey = crypto.getRandomValues(new Uint8Array(32));
     this.privKey = crypto.getRandomValues(new Uint8Array(32));
     this.myNum = 0x1a2b3c40 + this.n;

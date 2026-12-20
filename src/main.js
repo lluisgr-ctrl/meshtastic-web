@@ -274,7 +274,7 @@ class Panel {
         transport = await TransportWebSerial.createFromPort(port, Number(this.q(".baud").value) || 115200);
         this.last = { kind, port };
       }
-      else { transport = new DemoTransport(); this.last = { kind }; }
+      else { transport = new DemoTransport(); this.last = { kind, n: transport.n }; }
       this.attach(transport, kind);
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
@@ -323,7 +323,7 @@ class Panel {
       updateWakeLock();
       if ((st === 7 || st === 2) && s.tab === "config") Adv.renderConfig(this);
       if ((st === 7 || st === 2) && s.tab === "remote") Rem.renderRemoteTab(this);
-      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.fetchMissingChannels(), 2000); }
+      if (st === 7) { Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       this.renderAll();
     });
@@ -471,7 +471,7 @@ class Panel {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
       else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
-      else t = new DemoTransport();
+      else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
       this.toast("Reconectando con la misma radio…");
     } catch (e) {
@@ -810,12 +810,39 @@ class Panel {
     const input = this.q(".msgInput");
     const text = input.value.trim();
     if (!text) return;
-    if (!this.ready()) return this.toast("Conecta una radio primero");
+    if (!this.ready() && !s.myNum) return this.toast("Conecta una radio primero");
     if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
     input.value = "";
     const rep = this.replyTo?.key === s.current ? this.replyTo.id : undefined;
     this.setReply(null);
+    if (!this.ready()) {
+      // Sin conexión: queda en cola (guardado) y sale solo cuando la radio vuelva a estar lista.
+      (s.convs[s.current] ||= []).push({ id: "q" + Date.now(), from: s.myNum, mine: true, text, time: Date.now(), status: "queued", replyTo: rep });
+      saveMessages(this); this.renderAll();
+      return this.toast("🕓 En cola: saldrá al reconectar");
+    }
     return this.sendTextTo(s.current, text, rep);
+  }
+
+  // Envía los mensajes que quedaron en cola mientras no había conexión.
+  async flushQueue() {
+    const s = this.state;
+    if (this._flushing) return;
+    this._flushing = true;
+    try {
+      let n = 0;
+      for (const [key, list] of Object.entries(s.convs)) {
+        for (const m of list.filter((x) => x.status === "queued")) {
+          if (!this.ready() || this.state !== s) return;
+          list.splice(list.indexOf(m), 1);
+          saveMessages(this); this.renderSoon();
+          this.sendTextTo(key, m.text, typeof m.replyTo === "number" ? m.replyTo : undefined);
+          n++;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+      if (n) this.toast(`📤 Enviados ${n} mensaje${n === 1 ? "" : "s"} en cola`);
+    } finally { this._flushing = false; }
   }
 
   // Barra «Respondiendo a …» encima del cuadro de texto.
@@ -839,9 +866,9 @@ class Panel {
     document.querySelector(".msgMenu")?.remove();
     const menu = document.createElement("div");
     menu.className = "msgMenu";
-    const ok = this.ready() && m.id;
+    const ok = this.ready() && typeof m.id === "number";
     menu.innerHTML = `<div class="mmReacts">${["👍", "❤️", "😂", "😮", "😢", "🙏", "✅"].map((e) => `<button data-e="${e}" ${ok ? "" : "disabled"}>${e}</button>`).join("")}</div>
-      <button class="mmReply" ${ok ? "" : "disabled"}>↩ Responder</button><button class="mmCopy">📋 Copiar texto</button>`;
+      <button class="mmReply" ${ok ? "" : "disabled"}>↩ Responder</button><button class="mmCopy">📋 Copiar texto</button>${m.status === "queued" ? `<button class="mmCancel">✕ No enviar (quitar de la cola)</button>` : ""}`;
     div.append(menu);
     // Si el mensaje está en la mitad de abajo, el menú se abre hacia arriba para no salirse.
     const box = this.q(".messages"), br = box.getBoundingClientRect(), dr = div.getBoundingClientRect();
@@ -850,6 +877,13 @@ class Panel {
     setTimeout(() => document.addEventListener("pointerdown", close, true), 0);
     menu.querySelectorAll(".mmReacts button").forEach((b) => b.onclick = () => { close(); this.react(m, b.dataset.e); });
     menu.querySelector(".mmReply").onclick = () => { close(); this.setReply(m); };
+    const cancel = menu.querySelector(".mmCancel");
+    if (cancel) cancel.onclick = () => {
+      close();
+      const l = this.state.convs[this.state.current] || [], i = l.indexOf(m);
+      if (i >= 0) l.splice(i, 1);
+      saveMessages(this); this.renderAll(); this.toast("Quitado de la cola");
+    };
     menu.querySelector(".mmCopy").onclick = async () => {
       close();
       try { await navigator.clipboard.writeText(m.text || ""); this.toast("Texto copiado"); } catch { this.toast("No se pudo copiar"); }
@@ -1260,14 +1294,15 @@ class Panel {
       }
       const div = document.createElement("div");
       div.className = "msg " + (m.mine ? "mine" : "theirs");
+      if (m.status === "queued") div.classList.add("queued");
       const head = document.createElement("div");
       head.className = "meta";
-      const mark = m.mine ? ({ sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
+      const mark = m.mine ? ({ queued: " · 🕓 en cola (sale al reconectar)", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? `<span title="${esc(hopsTxt(m.hops))}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
-      const easyMark = m.mine ? ({ sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
+      const easyMark = m.mine ? ({ queued: " · 🕓 en cola", sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "";
@@ -1348,7 +1383,7 @@ class Panel {
       this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button><span class="me" title="${esc(s.myNum ? this.longName(s.myNum) : "")}">📡 ${esc(me)}</span><span>➜</span><span class="to">${esc(to)}</span><span class="kind">${esc(kind)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado a ${this.nodeName(Number(v))}…` : `Mensaje a ${to}…`;
     }
-    this.q(".sendBtn").disabled = !this.ready();
+    this.q(".sendBtn").disabled = !this.ready() && !s.myNum;
     this.q(".statsAll").disabled = !this.ready();
   }
 
