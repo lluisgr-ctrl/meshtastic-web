@@ -141,6 +141,7 @@ class Panel {
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
+    { const sel = this.q(".nearKm"); if (sel) { sel.value = nearKm() + ""; sel.onchange = () => { localStorage.setItem("mesh.nearKm", sel.value); for (const n of this.state.nodes.values()) n.nearIn = undefined; this.toast(+sel.value ? `📍 Te avisaré si un favorito está a menos de ${fmtKm(+sel.value)}` : "📍 Aviso de cercanía desactivado"); this.checkNear(); }; } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
@@ -251,6 +252,27 @@ class Panel {
       const txt = `💤 ${this.nodeName(n.num)} (favorito) no se oye desde ${new Date(n.lastHeard).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}${where}`;
       this.toast(txt); this.addLog(txt);
       if (document.hidden) notify("Favorito callado", txt.slice(3));
+    }
+  }
+
+  // 📍 Un favorito entra en el radio elegido (LS mesh.nearKm, por defecto 1 km) alrededor de mi radio o de mí.
+  // Avisa al entrar; para volver a avisar tiene que alejarse 1,5 veces esa distancia. Solo posiciones de la última hora.
+  checkNear(num) {
+    const s = this.state, lim = nearKm();
+    if (!lim || !s.myNum) return;
+    for (const n of num != null ? [s.nodes.get(num)].filter(Boolean) : s.nodes.values()) {
+      if (!n.fav || n.num === s.myNum || !n.lat) continue;
+      const fresh = Math.max(n.posT || 0, n.lastHeard || 0) > Date.now() - 3600e3;
+      const d = this.distOf(n);
+      if (d == null || !fresh) continue;
+      if (d <= lim && !n.nearIn) {
+        n.nearIn = true;
+        const me = s.nodes.get(s.myNum), o = me?.lat ? me : this.meLoc;
+        const txt = `📍 ${this.nodeName(n.num)} (favorito) está cerca: ${fmtKm(d)} · ${bearingTxt(o.lat, o.lon, n.lat, n.lon).replace(/<[^>]+>/g, "")}`;
+        this.toast(txt); this.addLog(txt);
+        try { navigator.vibrate?.([120, 60, 120]); } catch {}
+        if (document.hidden) notify("Favorito cerca", txt.slice(3));
+      } else if (d > lim * 1.5) n.nearIn = false;
     }
   }
 
@@ -473,7 +495,7 @@ class Panel {
     });
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onWaypointPacket.subscribe((p) => Wp.onWaypoint(this, p));
-    ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) this.addTrail(p.from, f.lat, f.lon); this.renderSoon(); });
+    ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) { this.addTrail(p.from, f.lat, f.lon); this.checkNear(p.from); } this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
       if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; this.checkBattery(p.from); }
       if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
@@ -2220,6 +2242,8 @@ class Panel {
 
 // ---------- Funciones comunes ----------
 
+// Distancia del aviso de favorito cerca (km); 0 = no avisar.
+function nearKm() { const v = localStorage.getItem("mesh.nearKm"); return v == null ? 1 : +v || 0; }
 // Límite práctico de un mensaje de texto Meshtastic (bytes UTF-8).
 const MSG_MAX = 200;
 // Parte un texto largo en trozos de ≤ MSG_MAX bytes con prefijo «1/3 », cortando por espacios si se puede.
@@ -2486,7 +2510,7 @@ function showGuide() {
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
     <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
-    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo. <b>📈 Red en 24 h</b>: uso del canal y nodos activos (un dato cada 5 min con la app conectada). Avisos: 🪫 si tu radio o un favorito baja del 20 % y 💤 si un favorito deja de oírse más de 2 h (chip «Favoritos callados» en Nodos).</p>
+    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo. <b>📈 Red en 24 h</b>: uso del canal y nodos activos (un dato cada 5 min con la app conectada). Avisos: 🪫 si tu radio o un favorito baja del 20 % y 💤 si un favorito deja de oírse más de 2 h (chip «Favoritos callados» en Nodos). 📍 Avisa también cuando un favorito se acerca a menos de la distancia que elijas (por defecto 1 km).</p>
     <h4>Básico y Avanzado</h4><p>Básico enseña lo necesario con letra grande. Avanzado añade telemetría, configuración completa (con buscador), paquetes y control remoto de otras radios.</p>
     <h4>◐ Tema</h4><p>Cambia entre oscuro y claro (el claro se lee mejor al sol).</p>
     <p class="mut">Puedes probarlo todo sin radio con «Probar sin radio (modo demo)».</p></div>`;
@@ -2495,7 +2519,7 @@ function showGuide() {
   ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".gClose")) close(); });
 }
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
-setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); }), 60000);
+setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); p.checkNear(); }), 60000);
 addPanel();
 setMode(app.mode);
 resumeBle();

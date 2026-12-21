@@ -247,6 +247,8 @@
   .composer { position:relative; }
   .msgCount { position:absolute; right:96px; top:-17px; font-size:11px; padding:0 6px; border-radius:6px; background:var(--card2); color:var(--mut); pointer-events:none; }
   .msgCount.over { color:#e0a030; }
+  .nearLbl { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--mut); flex-wrap:wrap; }
+  .nearLbl select { padding:2px 6px; }
   .mentPop { position:absolute; left:8px; bottom:100%; margin-bottom:4px; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:3px; display:flex; flex-direction:column; min-width:200px; max-width:90%; box-shadow:0 4px 14px #0006; }
   .mentPop[hidden] { display:none; }
   .mentPop button { text-align:left; background:transparent; border:0; padding:6px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -726,6 +728,7 @@
         <div class="radioInfo"></div>
         <p class="btns"><button class="btnPhoneGps small" hidden title="Tu radio usa la posición del GPS del móvil u ordenador (para radios sin GPS o sin señal)">📱 Dar mi GPS a la radio</button> <button class="btnTx small danger" hidden title="Deja la radio solo escuchando (sin emitir). Útil para cambiar la antena.">📴 Apagar emisión (TX)</button>
           <button class="btnNotif small">🔔 Activar notificaciones</button>
+          <label class="nearLbl" title="Te avisa cuando un nodo favorito se acerca a menos de esta distancia de tu radio (o de ti, si la radio no tiene posición)">📍 Avisar si un favorito está a menos de <select class="nearKm"><option value="0">no avisar</option><option value="0.5">500 m</option><option value="1">1 km</option><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option></select></label>
           <button class="btnAviso small adv" title="Configura un pulsador conectado a esta radio para enviar un aviso al canal principal">🔘 Botón de aviso</button></p>
       </details>
       <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>
