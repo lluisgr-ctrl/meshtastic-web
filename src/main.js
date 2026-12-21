@@ -2395,6 +2395,8 @@ function applyAppData(ctx, d, keys, pairs, radios) {
   for (const k of keys) try { localStorage.setItem(k, d[k]); } catch { fail++; }
   if (fail) alert(`Aviso: ${fail} de ${keys.length} apartados no cabían en esta app y no se han cargado (normalmente chats muy largos).`);
   try { sessionStorage.setItem("mesh.loadedMsg", `📱 Datos cargados: ${pairs} permisos de Remoto y ${radios} radios guardadas`); } catch {}
+  // Hasta recargar, que nada de lo que hay en memoria (chats, nombres…) pise lo recién cargado.
+  try { Storage.prototype.setItem = function () {}; } catch {}
   ctx.toast("Datos cargados. Recargando…");
   setTimeout(() => location.reload(), 800);
 }
