@@ -839,7 +839,7 @@ class Panel {
     const hops = n.viaMqtt ? "🌐 por internet (MQTT)" : n.hops === undefined ? "saltos desconocidos" : n.hops === 0 ? "🐇 0 · te oye directo" : `🐇 ${n.hops} · pasa por ${n.hops} radio${n.hops === 1 ? "" : "s"}`;
     const row = (k, v) => (v ? `<tr><th>${k}</th><td>${v}</td></tr>` : "");
     box.innerHTML = `<div class="nsHead"><span class="avatar">${esc(n.shortName || "?")}</span><div class="nsName"><b>${esc(n.shortName || hexId(n.num))}</b><span>${esc(n.longName || "")}</span></div>
-      <button class="nsFav ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button><button class="small nsClose" title="Cerrar">✕</button></div>
+      <button class="nsFav ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button><button class="small nsMapTop${n.lat ? "" : " nopos"}" title="${n.lat ? "Ver en el mapa" : "Sin posición: toca para pedírsela"}">🗺️</button><button class="small nsClose" title="Cerrar">✕</button></div>
       <div class="nsState"><span class="reach ${rc.cls}" title="${esc(rc.title || "")}">${rc.label}</span>${n.lastHeard ? " · oído " + ago(n.lastHeard) : ""}</div>
       <table class="nsTable">
         ${row("Camino", hops)}
@@ -848,7 +848,7 @@ class Panel {
         ${row("Batería", (n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") + (n.voltage ? " · " + n.voltage.toFixed(2) + " V" : "") : n.batq?.pending ? "⏳ pidiendo…" : '<span class="mut">sin dato</span>') + ` <button class="tiny nsBat" title="Pedirle ahora su batería">${n.battery ? "🔄" : "🔋 Pedir"}</button>`)}
         ${row("Distancia", km != null ? fmtKm(km) + " · " + bearingTxt(me.lat, me.lon, n.lat, n.lon) + (this.meLoc ? ' <small class="mut">de tu radio</small>' : "") : "")}
         ${row("", n.lat && this.meLoc ? `${fmtKm(distKm(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon))} · ${bearingTxt(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon)} <small class="mut" title="Calculado con la ubicación del móvil u ordenador">de ti</small>` : "")}
-        ${row("Posición", n.lat ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : "")}
+        ${row("Posición", n.lat ? `<a href="#" class="nsMapLink" title="Ver en el mapa de la app">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""} <a class="mut" target="_blank" rel="noopener" title="Abrir en OpenStreetMap (web)" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">↗</a>` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
         ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
       </table>
@@ -856,17 +856,22 @@ class Panel {
     const bt = box.querySelector(".nsBtns");
     const add = (label, title, fn, cls) => { const b = document.createElement("button"); b.className = "small" + (cls ? " " + cls : ""); b.textContent = label; b.title = title; b.onclick = fn; bt.append(b); };
     add("💬 Mensaje", "Enviarle un mensaje privado", () => { ov.close(); this.openConv("dm:" + n.num); }, "msgbtn");
+    add("🗺️ Mapa", n.lat ? "Ver este nodo en el mapa" : "Aún no sé dónde está: le pido la posición", () => {
+      if (!n.lat) { this.toast("Aún no tiene posición: se la pido"); return this.probe(n, "pos"); }
+      ov.close(); this.mapFocus = n.num; this.openMap();
+    }, "mapbtn" + (n.lat ? "" : " nopos"));
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
     if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
-    if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.openMap(); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
       add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
     }
     box.querySelector(".nsBat").onclick = () => this.probe(n, "bat");
+    box.querySelector(".nsMapTop").onclick = () => bt.querySelector(".mapbtn").click();
+    box.querySelector(".nsMapLink")?.addEventListener("click", (e) => { e.preventDefault(); ov.close(); this.mapFocus = n.num; this.openMap(); });
     box.querySelector(".nsFav").onclick = () => { this.toggleFav(n); setTimeout(() => this.drawSheet(), 50); };
     box.querySelector(".nsRes").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.nodeSheet(Number(t.dataset.num)); });
   }
@@ -1841,7 +1846,7 @@ class Panel {
       const test = !p ? "" : p.pending ? `<div class="etest wait">⏳ Probando…</div>`
         : p.ok ? `<div class="etest ok">✅ Responde · ${ago(p.t)}</div>`
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
-      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${this.isNewNode(n) ? ` <span class="newNode" title="Nodo nuevo: oído por primera vez ${esc(ago(this.state.firstSeen[n.num]))}">nuevo</span>` : ""}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}<span class="esub esubIn">${esc(n.longName || "")}</span></div>
+      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${this.isNewNode(n) ? ` <span class="newNode" title="Nodo nuevo: oído por primera vez ${esc(ago(this.state.firstSeen[n.num]))}">nuevo</span>` : ""}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : `<span class="enopos" title="Sin posición: no se puede ver en el mapa (en su ficha puedes pedírsela)">📍?</span>`}<span class="esub esubIn">${esc(n.longName || "")}</span></div>
         <div class="esub esubOut">${esc(n.longName || "")}</div>
         <div class="estate"><span class="reach ${rc.cls}" title="${esc(rc.title || "")}">${rc.label.slice(0, 2)}<span class="rl">${rc.label.slice(2)}</span></span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}${batHtml(n)}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
         <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
