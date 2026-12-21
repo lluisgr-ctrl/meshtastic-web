@@ -495,6 +495,11 @@
   .qrow > span { width:165px; flex:none; font-size:13px; } .qrow select { flex:1; min-width:0; padding:3px 6px; }
   .qrow small { width:110px; flex:none; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   @media (max-width:640px) { .qrow { flex-wrap:wrap; padding:5px 0; border-bottom:1px solid var(--line); row-gap:4px; } .qrow > span { order:1; flex:1 0 50%; width:auto; font-size:14px; } .qrow small { order:2; width:auto; max-width:45%; text-align:right; } .qrow select { order:3; flex:1 1 60%; font-size:15px; padding:4px 6px; } .qrow button { order:4; } }
+  .alertsBtn { display:block; width:calc(100% - 12px); margin:4px 6px; text-align:left; padding:6px 10px; font-size:13px; background:var(--card2); border:1px solid var(--line); border-radius:8px; }
+  .alertsBtn.new { border-color:#ef4444; }
+  .alertsBtn .anew { color:#ef4444; font-weight:600; margin-left:4px; }
+  .conv.alert-sos .clabel, .conv.alert-btn .clabel { color:#ef4444; }
+  .conv.alert-ment .clabel { color:#5aa9e6; }
   .msgPin { font-size:26px; line-height:30px; text-align:center; filter:drop-shadow(0 1px 2px #000a); }
   .rmore { margin:10px 0; } .rmore > summary { cursor:pointer; }
   .ndet .hwm { font-weight:600; color:#c9d4e0; margin-right:6px; }
