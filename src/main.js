@@ -178,7 +178,13 @@ class Panel {
     }));
     this.q(".btnImpChats").onclick = () => { this.chatsOnly = true; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
     this.q(".btnImpAny").onclick = () => { this.chatsOnly = false; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
-    this.q(".anyFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; if (this.chatsOnly) { this.chatsOnly = false; return this.importOfficial(f); } this.importAny(f); };
+    this.q(".anyFile").onchange = (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f) return this.toast("No se ha elegido ningún archivo");
+      this.toast(`📂 Leyendo «${f.name}» (${Math.max(1, Math.round(f.size / 1024))} KB)…`);
+      if (this.chatsOnly) { this.chatsOnly = false; return this.importOfficial(f); }
+      this.importAny(f).catch((err) => alert("No se pudo leer el archivo: " + (err?.message || err)));
+    };
     this.q(".btnAviso").onclick = () => (this.ready() ? Adv.openLocalButton(this) : this.toast("Conecta una radio primero"));
     this.q("#pktFilter").oninput = () => this.renderSoon();
     const nf = this.q(".nodeFilter"), ns = this.q(".nodeSort");
@@ -2367,12 +2373,28 @@ function importAppData(ctx, data) {
   if (!keys.length) return ctx.toast("Ese archivo no tiene datos de la app");
   let pairs = 0, radios = 0;
   try { pairs = JSON.parse(d["mesh.pairs"] || "[]").length; radios = Object.keys(JSON.parse(d["mesh.myRadios"] || "{}")).length; } catch {}
-  if (!confirm(`Cargar los datos de la app del ${new Date(data.exportado).toLocaleString("es-ES")}:\n\n· ${pairs} permisos de Remoto y ${radios} radios guardadas\n· chats guardados, frases rápidas, ajustes y avisos\n\nSustituye lo que tenga ahora esta app (no cambia nada en las radios). La app se recargará.`)) return;
+  // Ventana propia (no confirm()): en la APK el diálogo nativo puede no salir.
+  document.querySelector(".appDataOv")?.remove();
+  const ov = document.createElement("div");
+  ov.className = "bwOverlay appDataOv";
+  ov.innerHTML = `<div class="bwBox"><h3>📱 Cargar datos de la app</h3>
+    <p>Copia del <b>${esc(new Date(data.exportado).toLocaleString("es-ES"))}</b>:</p>
+    <ul><li><b>${pairs}</b> permisos de Remoto y <b>${radios}</b> radios guardadas</li><li>chats guardados, frases rápidas, ajustes y avisos (${keys.length} apartados)</li></ul>
+    <p class="mut">Los permisos y radios se juntan con los que ya haya; lo demás se sustituye. No cambia nada en las radios. La app se recargará.</p>
+    <p class="btns"><button class="primary adGo">Cargar</button> <button class="adNo">Cancelar</button></p></div>`;
+  document.body.append(ov);
+  ov.querySelector(".adNo").onclick = () => ov.remove();
+  ov.querySelector(".adGo").onclick = () => { ov.remove(); applyAppData(ctx, d, keys, pairs, radios); };
+}
+function applyAppData(ctx, d, keys, pairs, radios) {
   // Permisos y radios guardadas se juntan con los que ya hubiera; el resto se sustituye.
   const merge = (k, fn) => { try { const a = JSON.parse(localStorage.getItem(k) || "null"), b = JSON.parse(d[k] || "null"); if (a && b) d[k] = JSON.stringify(fn(a, b)); } catch {} };
   merge("mesh.myRadios", (a, b) => ({ ...a, ...b }));
   merge("mesh.pairs", (a, b) => [...b, ...a.filter((x) => !b.some((y) => y.boss === x.boss && y.target === x.target))]);
-  for (const k of keys) try { localStorage.setItem(k, d[k]); } catch {}
+  let fail = 0;
+  for (const k of keys) try { localStorage.setItem(k, d[k]); } catch { fail++; }
+  if (fail) alert(`Aviso: ${fail} de ${keys.length} apartados no cabían en esta app y no se han cargado (normalmente chats muy largos).`);
+  try { sessionStorage.setItem("mesh.loadedMsg", `📱 Datos cargados: ${pairs} permisos de Remoto y ${radios} radios guardadas`); } catch {}
   ctx.toast("Datos cargados. Recargando…");
   setTimeout(() => location.reload(), 800);
 }
@@ -2653,6 +2675,7 @@ function showGuide() {
   ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".gClose")) close(); });
 }
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
+{ const lm = sessionStorage.getItem("mesh.loadedMsg"); if (lm) { sessionStorage.removeItem("mesh.loadedMsg"); setTimeout(() => app.panels[0]?.toast(lm), 1200); } }
 setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); p.checkNear(); }), 60000);
 addPanel();
 setMode(app.mode);
