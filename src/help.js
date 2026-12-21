@@ -2,6 +2,42 @@
 // ENUM_HELP explica cada opción de las listas desplegables.
 
 export const HELP = {
+  // ---- Campos que faltaban (Remoto y pantallas de la radio) ----
+  "ch.index": "Hueco del canal en la radio (0 = principal, 1 a 7 = secundarios). No se cambia aquí.",
+  "ch.settings": "Ajustes del canal: nombre, clave y lo que se comparte.",
+  "ch.channelNum": "Antiguo número de canal de frecuencia. Déjalo en 0: la frecuencia la marcan la región y el canal principal.",
+  "ch.id": "Identificador interno del canal. No hace falta tocarlo.",
+  "ch.uplinkEnabled": "Envía a internet (servidor MQTT) los mensajes de este canal. Solo funciona si la radio tiene WiFi/Ethernet o el móvil hace de puente y MQTT está activado.",
+  "ch.downlinkEnabled": "Trae desde internet (MQTT) mensajes de este canal y los emite por radio.",
+  "ch.moduleSettings": "Opciones extra del canal: precisión de la posición y silenciar el aviso.",
+  "isClientMuted": "Si está activado, la radio no pita ni avisa por los mensajes de este canal (se siguen recibiendo).",
+  "user.macaddr": "Dirección MAC de la radio. Solo informativa.",
+  "user.role": "Papel de la radio en la red (lo mismo que Dispositivo › Rol).",
+  "user.publicKey": "Clave pública de la radio, la que usan los demás para mandarle mensajes privados cifrados. No se cambia aquí.",
+  "user.isUnmessagable": "Marca la radio como «no admite mensajes» (repetidores, sensores). Las apps no ofrecen escribirle.",
+  "deviceUi.version": "Versión del formato de ajustes de pantalla. No tocar.",
+  "deviceUi.calibrationData": "Datos de calibración de la pantalla táctil. No tocar salvo que el táctil falle.",
+  "deviceUi.nodeFilter": "Qué nodos enseña la lista de la pantalla de la radio.",
+  "unknownSwitch": "Oculta los nodos sin nombre (desconocidos).",
+  "offlineSwitch": "Oculta los nodos que no se oyen desde hace tiempo.",
+  "publicKeySwitch": "Muestra solo los nodos de los que conoces la clave pública (se les puede escribir en privado cifrado).",
+  "hopsAway": "Muestra solo los nodos a como mucho estos saltos (0 = sin límite).",
+  "nodeFilter.positionSwitch": "Muestra solo los nodos que tienen posición.",
+  "nodeFilter.nodeName": "Muestra solo los nodos cuyo nombre contenga este texto.",
+  "nodeFilter.channel": "Muestra solo los nodos oídos en este canal.",
+  "deviceUi.nodeHighlight": "Qué nodos resalta en color la lista de la pantalla de la radio.",
+  "chatSwitch": "Resalta los nodos con los que tienes chat.",
+  "nodeHighlight.positionSwitch": "Resalta los nodos que tienen posición.",
+  "telemetrySwitch": "Resalta los nodos que envían telemetría (batería, sensores).",
+  "iaqSwitch": "Resalta los nodos con sensor de calidad del aire.",
+  "nodeHighlight.nodeName": "Resalta los nodos cuyo nombre contenga este texto.",
+  "deviceUi.mapData": "Ajustes del mapa de la pantalla de la radio.",
+  "mapData.home": "Punto inicial del mapa al abrirlo en la radio.",
+  "zoom": "Nivel de zoom inicial del mapa de la radio.",
+  "latitude": "Latitud del punto inicial del mapa (grados).",
+  "longitude": "Longitud del punto inicial del mapa (grados).",
+  "mapData.style": "Estilo de mapa (nombre de la carpeta de mapas en la tarjeta SD).",
+  "followGps": "El mapa de la radio se mueve siguiendo su GPS.",
   // ---- Usuario / canales (formularios hechos a mano) ----
   "user.longName": "Nombre completo de tu radio, el que ven los demás en su lista de nodos (máx. 39 caracteres).",
   "user.shortName": "Nombre corto de hasta 4 caracteres. Es el que se ve en pantallas pequeñas, en el mapa y en esta app.",
@@ -255,7 +291,9 @@ export const HELP = {
 
 // Explicación de las opciones de cada lista. Clave: nombre corto del tipo enum.
 export const ENUM_HELP = {
+  CompassOrientation: { DEGREES_0: "Brújula sin girar.", DEGREES_90: "Girada 90°.", DEGREES_180: "Girada 180°.", DEGREES_270: "Girada 270°.", DEGREES_0_INVERTED: "Sin girar y en espejo (sensor montado al revés).", DEGREES_90_INVERTED: "90° y en espejo.", DEGREES_180_INVERTED: "180° y en espejo.", DEGREES_270_INVERTED: "270° y en espejo." },
   Role: {
+    DISABLED: "Canal: hueco vacío, no se usa.", PRIMARY: "Canal principal (el 0). Marca la frecuencia y es por donde salen posición y telemetría.", SECONDARY: "Canal extra en la misma frecuencia, con su propia clave.",
     CLIENT: "Uso normal con móvil. Envía, recibe y repite mensajes de otros si hace falta. Recomendado.",
     CLIENT_MUTE: "Como Cliente pero NO repite mensajes de otros. Para cuando hay muchas radios juntas.",
     ROUTER: "Radio fija en un sitio alto para dar cobertura. Siempre repite, se ve en la red como infraestructura. No para uso con móvil.",
@@ -333,7 +371,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 // Devuelve el HTML de la ayuda de un campo (o "" si no hay nada que decir).
 export function helpHtml(key, field, enumDesc) {
   const [sec, name] = key.includes(".") ? key.split(".") : ["", key];
-  const txt = HELP[key] || HELP[name] || "";
+  // En Remoto los ajustes del canal van dentro de «settings»: se buscan como «ch.…».
+  const txt = HELP[key] || (sec === "settings" ? HELP["ch." + name] : "") || (sec === "moduleSettings" ? HELP["ch.prec"] && name === "positionPrecision" && HELP["ch.prec"] : "") || HELP[name] || "";
   let opts = "";
   if (enumDesc) {
     const short = enumDesc.typeName.split(".").pop();
