@@ -137,7 +137,6 @@ class Panel {
       jb.onclick = () => { this.jumpNew = 0; box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); };
     }
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
-    this.q(".posBtn").onclick = () => this.sendMyPos();
     this.q(".msgInput").addEventListener("input", () => { this.updateCount(); this.updateMentions(); });
     this.q(".msgInput").addEventListener("blur", () => setTimeout(() => { const mp = this.q(".mentPop"); if (mp) mp.hidden = true; }, 150));
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
