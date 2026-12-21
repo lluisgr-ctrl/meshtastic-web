@@ -1519,6 +1519,23 @@ class Panel {
     [...el.children].forEach((c) => c !== inp && c.remove());
     if (!inp.isConnected) el.prepend(inp);
     if (this.msgQuery && this.msgQuery.length >= 2) return this.renderMsgHits(el);
+    // 🚨 Avisos: SOS, botones de aviso y menciones de todas las conversaciones, en una sola lista.
+    const alerts = this.alertList();
+    if (alerts.length) {
+      const seen = +localStorage.getItem("mesh.alertsSeen." + this.state.myNum) || 0;
+      const nNew = alerts.filter((x) => (x.m.time || 0) > seen).length;
+      const ab = document.createElement("button");
+      ab.className = "alertsBtn" + (this.showAlerts ? " on" : "") + (nNew ? " new" : "");
+      ab.innerHTML = this.showAlerts ? "✕ Cerrar la lista de avisos" : `🚨 Avisos <b>${alerts.length}</b>${nNew ? ` <span class="anew">${nNew} nuevo${nNew === 1 ? "" : "s"}</span>` : ""}`;
+      ab.title = "SOS, avisos del botón y mensajes que te mencionan";
+      ab.onclick = () => {
+        this.showAlerts = !this.showAlerts;
+        if (this.showAlerts) localStorage.setItem("mesh.alertsSeen." + this.state.myNum, Date.now());
+        this.renderConvs();
+      };
+      el.append(ab);
+      if (this.showAlerts) return this.renderAlerts(el, alerts);
+    } else this.showAlerts = false;
     // Canales arriba y contactos (privados) debajo, cada grupo con su título; dentro, el más reciente primero.
     const all = this.convList(), groups = [["Canales", all.filter((c) => c.key.startsWith("ch:"))], ["Contactos", all.filter((c) => c.key.startsWith("dm:"))]];
     for (const [title, list] of groups) {
@@ -1546,6 +1563,32 @@ class Panel {
       b.onclick = () => this.openConv(c.key);
       el.append(b);
     }
+    }
+  }
+
+  alertList() {
+    const s = this.state, out = [];
+    for (const [key, list] of Object.entries(s.convs)) for (const m of list) {
+      if (m.mine || !m.text) continue;
+      const kind = m.text.startsWith("🔘 Aviso") ? "btn" : isSos(m.text) ? "sos" : this.mentionsMe(m.text) ? "ment" : null;
+      if (kind) out.push({ key, m, kind });
+    }
+    return out.sort((a, b) => (b.m.time || 0) - (a.m.time || 0));
+  }
+  renderAlerts(el, alerts) {
+    const labels = Object.fromEntries(this.convList().map((c) => [c.key, c.label.replace(/^[#@] /, "")]));
+    const ico = { sos: "🆘", btn: "🔘", ment: "📣" };
+    for (const { key, m, kind } of alerts.slice(0, 100)) {
+      const b = document.createElement("button");
+      b.className = "conv hit alert-" + kind;
+      b.innerHTML = `<span class="cmain"><span class="clabel">${ico[kind]} <b>${esc(this.shortName(m.from))}</b> <small class="mut">· ${key.startsWith("ch:") ? "# " : "🔒 "}${esc(labels[key] || key)}</small></span><span class="cprev">${esc((m.text || "").replace(/\u0007/g, "").replace(/^🔘 /, "").slice(0, 120))}</span></span><span class="cside"><span class="ctime">${esc(fmtTime(m.time))}</span></span>`;
+      b.onclick = () => {
+        this.showAlerts = false;
+        this.flashMsg = { id: m.id, scroll: true };
+        clearTimeout(this._flashT); this._flashT = setTimeout(() => { this.flashMsg = null; this.renderSoon(); }, 2500);
+        this.openConv(key);
+      };
+      el.append(b);
     }
   }
 
