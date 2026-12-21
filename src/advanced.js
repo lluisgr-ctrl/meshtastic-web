@@ -2,6 +2,7 @@ import { HW_MODELS } from "./hwmodels.js";
 // Funciones del modo Advanced: mapa, telemetría, configuración completa, canales, módulos,
 // paquetes y mantenimiento.
 import L from "leaflet";
+import { isNative, nativeSave } from "./native.js";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
@@ -757,6 +758,7 @@ export function backupName(ctx, suffix) {
   return `Meshtastic_${name}_${date}_${suffix}`;
 }
 export function download(blob, name) {
+  if (isNative) return nativeSave(blob, name).catch((e) => alert("No se pudo guardar el archivo: " + (e?.message || e)));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;

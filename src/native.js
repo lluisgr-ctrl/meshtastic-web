@@ -5,6 +5,8 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { BleClient } from "@capacitor-community/bluetooth-le";
 import { LocalNotifications } from "@capacitor/local-notifications";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 
 export const isNative = !!Capacitor.isNativePlatform?.();
 const KeepAlive = registerPlugin("KeepAlive");
@@ -95,4 +97,13 @@ export function keepAlive(on, text) {
   if (!isNative) return;
   if (on) { KeepAlive.start({ title: "Mesh LoRa", text: text || "Conectada a la radio" }).then(() => (kaOn = true)).catch(() => {}); }
   else if (kaOn) { KeepAlive.stop().catch(() => {}); kaOn = false; }
+}
+
+
+// En la APK el WebView no descarga archivos: se guarda en la caché de la app y se abre «Compartir»
+// para que elijas dónde dejarlo (Archivos/Descargas, Drive, WhatsApp…).
+export async function nativeSave(blob, name) {
+  const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  const w = await Filesystem.writeFile({ path: name, data: b64, directory: Directory.Cache });
+  await Share.share({ title: name, url: w.uri, dialogTitle: "Guardar " + name });
 }
