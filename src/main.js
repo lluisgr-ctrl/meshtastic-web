@@ -169,8 +169,9 @@ class Panel {
     this.q(".btnQr").onclick = () => openQrImport(this);
     // Guardar en un archivo (cada botón un tipo) y Cargar desde un archivo (detecta qué es).
     this.qa("[data-exp]").forEach((b) => (b.onclick = () => {
-      if (!this.ready()) return this.toast("Conecta una radio primero");
       const k = b.dataset.exp;
+      if (k === "app") return exportAppData(this);
+      if (!this.ready()) return this.toast("Conecta una radio primero");
       if (k === "json" || k === "cfg") Adv.exportConfig(this, k);
       else if (k === "canales") exportChannels(this);
       else exportFavorites(this);
@@ -751,6 +752,7 @@ class Panel {
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch {}
     if (text) try { data = JSON.parse(text); } catch {}
     const asFile = () => new File([buf], file.name);
+    if (data?.tipo === "meshlora-app") return importAppData(this, data);
     if (!this.ready()) return this.toast("Conecta una radio primero (estado Lista)");
     if (data?.tipo === "meshtastic-favoritos") return importFavoritesFile(this, asFile());
     if (data?.tipo === "meshtastic-canales") return importChannelsFile(this, asFile());
@@ -2349,6 +2351,30 @@ function coordsIn(t) {
   if (!m) return null;
   const lat = +m[1], lon = +m[2];
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon) ? { lat, lon } : null;
+}
+// 📱 Datos de esta app (no de la radio): permisos y claves de Remoto, chats guardados, frases, ajustes…
+// Todo lo que guarda en el navegador (localStorage «mesh.*»). Sirve para pasarlo de la web a la APK o a otro móvil.
+function exportAppData(ctx) {
+  const datos = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("mesh.")) datos[k] = localStorage.getItem(k); }
+  const d = new Date(), date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const radio = (ctx.state.myNum && ctx.nodeName(ctx.state.myNum).replace(/[^\p{L}\p{N}_-]+/gu, "_")) || "app";
+  Adv.download(new Blob([JSON.stringify({ tipo: "meshlora-app", version: 1, exportado: d.toISOString(), datos }, null, 1)], { type: "application/json" }), `MeshLoRa_${radio}_${date}_datos-app.json`);
+  ctx.toast(`📱 Datos de la app guardados (${Object.keys(datos).length} apartados)`);
+}
+function importAppData(ctx, data) {
+  const d = data.datos || {}, keys = Object.keys(d).filter((k) => k.startsWith("mesh."));
+  if (!keys.length) return ctx.toast("Ese archivo no tiene datos de la app");
+  let pairs = 0, radios = 0;
+  try { pairs = JSON.parse(d["mesh.pairs"] || "[]").length; radios = Object.keys(JSON.parse(d["mesh.myRadios"] || "{}")).length; } catch {}
+  if (!confirm(`Cargar los datos de la app del ${new Date(data.exportado).toLocaleString("es-ES")}:\n\n· ${pairs} permisos de Remoto y ${radios} radios guardadas\n· chats guardados, frases rápidas, ajustes y avisos\n\nSustituye lo que tenga ahora esta app (no cambia nada en las radios). La app se recargará.`)) return;
+  // Permisos y radios guardadas se juntan con los que ya hubiera; el resto se sustituye.
+  const merge = (k, fn) => { try { const a = JSON.parse(localStorage.getItem(k) || "null"), b = JSON.parse(d[k] || "null"); if (a && b) d[k] = JSON.stringify(fn(a, b)); } catch {} };
+  merge("mesh.myRadios", (a, b) => ({ ...a, ...b }));
+  merge("mesh.pairs", (a, b) => [...b, ...a.filter((x) => !b.some((y) => y.boss === x.boss && y.target === x.target))]);
+  for (const k of keys) try { localStorage.setItem(k, d[k]); } catch {}
+  ctx.toast("Datos cargados. Recargando…");
+  setTimeout(() => location.reload(), 800);
 }
 // Distancia del aviso de favorito cerca (km); 0 = no avisar.
 function nearKm() { const v = localStorage.getItem("mesh.nearKm"); return v == null ? 1 : +v || 0; }

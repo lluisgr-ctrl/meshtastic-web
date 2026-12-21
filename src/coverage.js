@@ -2,6 +2,7 @@
 // dónde estabas y si respondió (verde) o no (rojo). Posición = GPS del móvil/ordenador.
 // Se guarda por radio en LS mesh.cov.<myNum> para verla después; se puede exportar a CSV.
 import L from "leaflet";
+import { download } from "./advanced.js";
 
 const EVERY = [15, 30, 60];
 
@@ -98,9 +99,6 @@ function exportCsv(ctx) {
   const c = ctx.cov, name = ctx.nodeName(c.num).replace(/[^\w-]+/g, "_");
   const rows = [["hora", "lat", "lon", "precision_m", "responde", "ms", "saltos", "snr"], ...c.pts.map((p) => [new Date(p.t).toISOString(), p.lat.toFixed(6), p.lon.toFixed(6), Math.round(p.acc || 0), p.ok ? "si" : "no", p.ms, p.hops ?? "", p.snr ?? ""])];
   const blob = new Blob([rows.map((r) => r.join(";")).join("\n")], { type: "text/csv" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
   const me = ctx.nodeName(ctx.state.myNum).replace(/[^\w-]+/g, "_");
-  a.download = `Meshtastic_${me}_cobertura_${name}_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.csv`;
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  download(blob, `Meshtastic_${me}_cobertura_${name}_${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.csv`);
 }
