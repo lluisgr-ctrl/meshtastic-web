@@ -113,6 +113,12 @@ export class DemoTransport {
     for (let i = 0; i < 4; i++) this._fakeTelemetry();
     this._selfTelemetry();
     setTimeout(() => this._fakeIncoming(), 2500);
+    // Demo: RPN pulsa su botón de aviso (módulo Detection Sensor, puerto 10, con campanita).
+    setTimeout(() => {
+      const n = FAKE_NODES[2];
+      this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: BROADCAST, id: rand(), channel: 0, rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr, hopStart: 3, hopLimit: 1,
+        payloadVariant: { case: "decoded", value: { portnum: 10, payload: new TextEncoder().encode("Puerta refugio detected\u0007") } } } } });
+    }, 8000);
     // Demo: COCH manda un mensaje largo partido en dos trozos («1/2 …», «2/2 …»), como hacen las apps al pasar de 200 bytes.
     [["1/2 Salimos a las ocho desde Badalona hacia el Montnegre para revisar el nodo solar.", 4000], ["2/2 Llevad agua y una radio cargada; quien venga que avise antes de las diez.", 6500]].forEach(([t, ms]) => setTimeout(() => {
       const n = FAKE_NODES[1];
