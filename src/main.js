@@ -11,6 +11,7 @@ import * as Wp from "./waypoints.js";
 import * as Cov from "./coverage.js";
 import * as Off from "./offlinemap.js";
 import { toggleMeasure } from "./measure.js";
+import { openBaseCmds } from "./basecmds.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -147,6 +148,7 @@ class Panel {
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
       if (e.target.closest(".muteConv")) return this.toggleMute(this.state.current);
+      if (e.target.closest(".cmdConv")) return openBaseCmds(this, Number(this.state.current.split(":")[1]));
       if (e.target.closest(".toNode")) return this.nodeSheet(Number(this.state.current.slice(3)));
       if (e.target.closest(".delConv")) {
         // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
@@ -912,6 +914,7 @@ class Panel {
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
+    add("⚡ Órdenes", "Órdenes rápidas para un nodo base con MeshTerminal (/estado, /bat, /nodos…)", () => { ov.close(); openBaseCmds(this, n.num); });
     add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
     if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (app.mode === "advanced") {
@@ -1825,7 +1828,7 @@ class Panel {
         ? `<button class="toWho toNode" title="Abrir la ficha de ${esc(toName)}"><span class="toLine"><span class="toPre">Para</span> <b>${esc(toName)}</b>${longN && longN !== toName ? ` <span class="toLong">${esc(longN)}</span>` : ""} <span class="toInfo">ⓘ</span></span><span class="toSub">${sub}</span></button>`
         : `<div class="toWho"><span class="toLine"><span class="toPre">Canal</span> <b>${esc(toName)}</b></span><span class="toSub">${sub}</span></div>`;
       this.q(".chatTitle").className = "chatTitle " + (t === "dm" ? "isDm" : "isCh");
-      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small cmdConv" title="Órdenes rápidas para un nodo base (/estado, /bat, /nodos…)">⚡<span class="lbl"> Órdenes</span></button>` : ""}${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       { const c = this.q(".composer") || this.q(".msgInput")?.parentElement; if (c) c.classList.toggle("toDm", t === "dm"); }
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado para ${toName}…` : `Mensaje para el canal ${toName} (lo leen todos)…`;
     }
