@@ -16,6 +16,7 @@
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/local-notifications": "^9.0.1",
     "@capacitor/share": "^9.0.2",
+    "@capawesome/capacitor-file-picker": "^9.0.0",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "@meshtastic/core": "^2.6.7",
     "@meshtastic/transport-web-bluetooth": "^0.1.5",

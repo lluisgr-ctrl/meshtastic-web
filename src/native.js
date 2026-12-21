@@ -7,6 +7,7 @@ import { BleClient } from "@capacitor-community/bluetooth-le";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
+import { FilePicker } from "@capawesome/capacitor-file-picker";
 
 export const isNative = !!Capacitor.isNativePlatform?.();
 const KeepAlive = registerPlugin("KeepAlive");
@@ -106,4 +107,15 @@ export async function nativeSave(blob, name) {
   const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = ko; r.readAsDataURL(blob); });
   const w = await Filesystem.writeFile({ path: name, data: b64, directory: Directory.Cache });
   await Share.share({ title: name, url: w.uri, dialogTitle: "Guardar " + name });
+}
+
+// En la APK el selector de archivos del WebView a veces no deja leer el archivo elegido
+// (NotReadableError con archivos de Descargas/Drive/WhatsApp). Se usa el selector nativo, que lee los datos él mismo.
+export async function nativePick() {
+  const r = await FilePicker.pickFiles({ limit: 1, readData: true });
+  const f = r.files?.[0];
+  if (!f) return null;
+  const bin = atob(f.data || ""), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], f.name || "archivo", { type: f.mimeType || "application/octet-stream" });
 }
