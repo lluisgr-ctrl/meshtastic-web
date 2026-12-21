@@ -25,7 +25,7 @@ export function startCoverage(ctx, n) {
   ctx.cov.timer = setInterval(() => tick(ctx), 2000);
   ctx.toast(`📶 Prueba de cobertura con ${ctx.nodeName(n.num)}: camina y mira el mapa`);
   if (ctx.map) ctx.map._fitted = true;
-  ctx.setTab("map");
+  ctx.openMap ? ctx.openMap() : ctx.setTab("map");
   tick(ctx);
 }
 

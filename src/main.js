@@ -136,6 +136,8 @@ class Panel {
     }
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     this.q(".posBtn").onclick = () => this.sendMyPos();
+    this.q(".msgInput").addEventListener("input", () => { this.updateCount(); this.updateMentions(); });
+    this.q(".msgInput").addEventListener("blur", () => setTimeout(() => { const mp = this.q(".mentPop"); if (mp) mp.hidden = true; }, 150));
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
@@ -187,6 +189,7 @@ class Panel {
     this.q(".btnWpt").onclick = () => Wp.startAddWpt(this);
     this.q(".btnOff").onclick = () => { if (!this.map) return this.toast("Abre primero el mapa"); Off.offlineMenu(this); };
     this.q(".btnTrail").onclick = () => { const off = localStorage.getItem("mesh.trails") === "0"; localStorage.setItem("mesh.trails", off ? "1" : "0"); this.toast(off ? "〰 Rastros visibles" : "Rastros ocultos"); Adv.renderMap(this); };
+    this.q(".btnMapClose").onclick = () => this.closeMap();
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
@@ -325,6 +328,7 @@ class Panel {
 
   setTab(t) {
     nodePreview(null);
+    if (t === "map" && !this._openingMap && this.state.tab !== "map") this.mapBack = this.state.tab;
     if (app.mode !== "advanced" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
     this.saveUi();
@@ -683,6 +687,10 @@ class Panel {
       // Un SOS avisa siempre (aunque el chat esté silenciado) y hace vibrar.
       this.toast(`🆘 SOS de ${this.nodeName(p.from)}`); try { navigator.vibrate?.([400, 200, 400, 200, 800]); } catch {}
       if (document.hidden) notify("🆘 SOS de " + this.nodeName(p.from), msg.text.replace(/\u0007/g, ""));
+    } else if (!mine && this.mentionsMe(msg.text)) {
+      // Te mencionan con @: avisa aunque el chat esté silenciado.
+      this.toast(`📣 ${this.nodeName(p.from)} te menciona`); try { navigator.vibrate?.([200, 100, 200]); } catch {}
+      if (document.hidden) notify("📣 " + this.nodeName(p.from) + " te menciona", msg.text);
     } else if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
@@ -831,7 +839,7 @@ class Panel {
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
     if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
-    if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.setTab("map"); });
+    if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.openMap(); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
       add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
@@ -991,17 +999,78 @@ class Panel {
     const text = input.value.trim();
     if (!text) return;
     if (!this.ready() && !s.myNum) return this.toast("Conecta una radio primero");
-    if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
-    input.value = "";
+    const parts = splitMsg(text);
+    if (parts.length > 9) return this.toast("Mensaje demasiado largo (máx. 9 trozos)");
+    input.value = ""; this.updateCount();
     const rep = this.replyTo?.key === s.current ? this.replyTo.id : undefined;
     this.setReply(null);
     if (!this.ready()) {
       // Sin conexión: queda en cola (guardado) y sale solo cuando la radio vuelva a estar lista.
-      (s.convs[s.current] ||= []).push({ id: "q" + Date.now(), from: s.myNum, mine: true, text, time: Date.now(), status: "queued", replyTo: rep });
+      parts.forEach((t, i) => (s.convs[s.current] ||= []).push({ id: "q" + Date.now() + "_" + i, from: s.myNum, mine: true, text: t, time: Date.now(), status: "queued", replyTo: i ? undefined : rep }));
       saveMessages(this); this.renderAll();
       return this.toast("🕓 En cola: saldrá al reconectar");
     }
-    return this.sendTextTo(s.current, text, rep);
+    if (parts.length === 1) return this.sendTextTo(s.current, text, rep);
+    // Mensaje largo: se parte en trozos «1/3 …», enviados uno tras otro con una pausa para no saturar el canal.
+    const key = s.current;
+    this.toast(`✂️ Mensaje largo: se envía en ${parts.length} partes`);
+    for (let i = 0; i < parts.length; i++) {
+      if (!this.ready() || this.state !== s) return;
+      this.sendTextTo(key, parts[i], i ? undefined : rep);
+      if (i < parts.length - 1) await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+
+  // ¿El texto me menciona? (@nombre corto o @nombre largo sin espacios, sin distinguir mayúsculas)
+  mentionsMe(text) {
+    const s = this.state;
+    if (!text || !text.includes("@") || !s.myNum) return false;
+    const me = s.nodes.get(s.myNum) || {};
+    const mine = [me.shortName, me.longName?.replace(/\s+/g, "")].filter(Boolean).map((x) => x.toLowerCase());
+    return [...text.matchAll(/@([^\s@]+)/g)].some((x) => mine.includes(x[1].replace(/[.,:;!?)]+$/, "").toLowerCase()));
+  }
+
+  // Al escribir «@…» sugiere nodos (los oídos más recientemente primero); tocar uno lo inserta.
+  updateMentions() {
+    const input = this.q(".msgInput"), pop = this.q(".mentPop");
+    if (!input || !pop) return;
+    const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const mt = before.match(/(^|\s)@([^\s@]*)$/);
+    if (!mt) { pop.hidden = true; return; }
+    const q = mt[2].toLowerCase(), s = this.state;
+    const list = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.shortName)
+      .filter((n) => !q || n.shortName.toLowerCase().startsWith(q) || (n.longName || "").toLowerCase().includes(q))
+      .sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 6);
+    if (!list.length) { pop.hidden = true; return; }
+    pop.innerHTML = "";
+    for (const n of list) {
+      const b = document.createElement("button");
+      b.innerHTML = `<b>@${esc(n.shortName)}</b> <span class="mut">${esc(n.longName || "")}</span>`;
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => {
+        const start = before.length - mt[2].length - 1;
+        input.value = input.value.slice(0, start) + "@" + n.shortName + " " + input.value.slice(before.length);
+        const c = start + n.shortName.length + 2; input.setSelectionRange(c, c);
+        pop.hidden = true; input.focus(); this.updateCount();
+      };
+      pop.append(b);
+    }
+    pop.hidden = false;
+  }
+
+  // Contador de bytes bajo el cuadro de texto: aparece al acercarse al límite y avisa si se partirá.
+  updateCount() {
+    const input = this.q(".msgInput"), el = this.q(".msgCount");
+    if (!input || !el) return;
+    input.style.height = "";
+    if (input.scrollHeight > input.clientHeight + 4) input.style.height = Math.min(input.scrollHeight + 2, 120) + "px";
+    const n = new TextEncoder().encode(input.value.trim()).length;
+    if (n < 140) { el.hidden = true; return; }
+    el.hidden = false;
+    const k = n > MSG_MAX ? splitMsg(input.value.trim()).length : 1;
+    el.textContent = k > 1 ? `${n} · ${k} partes` : `${n}/${MSG_MAX}`;
+    el.classList.toggle("over", k > 1);
+    el.title = k > 1 ? `Pasa de ${MSG_MAX} bytes: se enviará en ${k} mensajes («1/${k} …»)` : `Bytes usados de ${MSG_MAX} (los acentos y emojis cuentan más)`;
   }
 
   // Envía los mensajes que quedaron en cola mientras no había conexión.
@@ -1542,8 +1611,9 @@ class Panel {
       }
       const body = document.createElement("div");
       body.className = "mtext";
-      body.innerHTML = linkify(esc((m.text || "").replace(/\u0007/g, "")));
+      body.innerHTML = linkify(esc((m.text || "").replace(/\u0007/g, ""))).replace(/(^|\s)(@[^\s<@]+)/g, '$1<span class="ment">$2</span>');
       if (isSos(m.text)) div.classList.add("sos");
+      else if (!m.mine && this.mentionsMe(m.text)) div.classList.add("mentionMe");
       div.append(head, body);
       if (qd) head.after(qd);
       if (m.reacts && Object.keys(m.reacts).length) {
@@ -1562,7 +1632,7 @@ class Panel {
         const wb = document.createElement("button");
         wb.className = "statsbtn ping"; wb.textContent = "🗺️ Ver";
         wb.title = "Ver este punto en el mapa";
-        wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.setTab("map"); };
+        wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.openMap(); };
         body.prepend(wb);
       }
       if (m.text && !m.pos) {
@@ -1761,7 +1831,7 @@ class Panel {
       if (ab) ab.onclick = (e) => { e.stopPropagation(); this.probe(n, "bat"); };
       card.querySelector(".emain").addEventListener("click", (e) => { if (!e.target.closest("button")) this.nodeSheet(n.num); });
       const mb = card.querySelector(".emap");
-      if (mb) mb.onclick = () => { this.mapFocus = n.num; this.setTab("map"); };
+      if (mb) mb.onclick = () => { this.mapFocus = n.num; this.openMap(); };
       el.append(card);
     }
   }
@@ -1992,7 +2062,20 @@ class Panel {
     if (!tr?.ok || !tr.goN) return this.toast("No hay ruta de traceroute para dibujar");
     this.mapRoute = { to: n.num, go: tr.goN, back: tr.backN || null, snrTo: tr.snrTo, snrBack: tr.snrBack };
     this.map && (this.map._fitted = false);
-    this.setTab("map");
+    this.openMap();
+  }
+
+  // Abre el mapa desde otra pantalla (ficha, traceroute, punto…) recordando de dónde vienes para «✕ Cerrar».
+  openMap() {
+    const from = this.state.tab, ov = document.querySelector(".trSplash, .nodeSheet");
+    ov?.remove?.();
+    this.mapBack = from !== "map" ? from : this.mapBack;
+    this._openingMap = true; this.setTab("map"); this._openingMap = false;
+  }
+  closeMap() {
+    const back = this.mapBack || "chat";
+    this.mapBack = null; this.mapRoute = null;
+    this.setTab(back);
   }
 
   // Ventana con el resultado del traceroute: se abre al lanzarlo y se rellena al llegar la respuesta.
@@ -2136,6 +2219,30 @@ class Panel {
 }
 
 // ---------- Funciones comunes ----------
+
+// Límite práctico de un mensaje de texto Meshtastic (bytes UTF-8).
+const MSG_MAX = 200;
+// Parte un texto largo en trozos de ≤ MSG_MAX bytes con prefijo «1/3 », cortando por espacios si se puede.
+function splitMsg(text) {
+  const enc = new TextEncoder(), len = (t) => enc.encode(t).length;
+  if (len(text) <= MSG_MAX) return [text];
+  for (let total = 2; total <= 20; total++) {
+    const out = []; let rest = text;
+    while (rest) {
+      const pre = `${out.length + 1}/${total} `, room = MSG_MAX - len(pre);
+      if (len(rest) <= room) { out.push(pre + rest); rest = ""; break; }
+      let cut = 0, chars = [...rest], b = 0;
+      for (let j = 0; j < chars.length; j++) { b += len(chars[j]); if (b > room) break; cut = j + 1; }
+      const head = chars.slice(0, cut).join(""), sp = head.lastIndexOf(" ");
+      const piece = sp > room * 0.5 ? head.slice(0, sp) : head;
+      out.push(pre + piece.trimEnd()); rest = rest.slice(piece.length).trimStart();
+      if (out.length > total) break;
+    }
+    if (out.length === total) return out;
+  }
+  return Array(99);
+}
+
 function userFields(u) { const r = { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; if (u.publicKey?.length) r.pk = u.publicKey; return r; }
 // Rol del nodo: texto corto, explicación y clase de color.
 const ROLES = {

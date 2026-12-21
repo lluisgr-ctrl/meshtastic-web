@@ -11,7 +11,7 @@ const FAKE_NODES = [
   { num: 0x12345678, longName: "Coche Luis", shortName: "COCH", hw: 43, lat: 40.43, lon: -3.69, bat: 54, snr: -3.25, hops: 1, role: 0 },
   { num: 0x0f00ba12, longName: "Repetidor Norte", shortName: "RPN", hw: 4, lat: 40.5, lon: -3.65, bat: 101, snr: -9, hops: 2, role: 2 },
 ];
-const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍"];
+const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍", "@YO1 ¿me oyes desde ahí?"];
 
 export class DemoTransport {
   constructor(n) {

@@ -194,7 +194,7 @@
   .focusbar { grid-column:1/-1; margin-bottom:6px; }
   .npreview { position:fixed; z-index:50; max-width:300px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:12px; line-height:1.5; box-shadow:0 8px 24px rgba(0,0,0,.5); pointer-events:none; }
   .npreview .mut { color:var(--mut); font-size:11px; }
-  .bwOverlay { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
+  .bwOverlay { position:fixed; inset:0; z-index:3000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
   .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
   .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
   .xrow { display:flex; align-items:flex-start; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
@@ -245,6 +245,14 @@
   .composer { flex:none; display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
   .composer textarea { flex:1; resize:none; height:44px; padding:10px; }
   .composer { position:relative; }
+  .msgCount { position:absolute; right:96px; top:-17px; font-size:11px; padding:0 6px; border-radius:6px; background:var(--card2); color:var(--mut); pointer-events:none; }
+  .msgCount.over { color:#e0a030; }
+  .mentPop { position:absolute; left:8px; bottom:100%; margin-bottom:4px; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:3px; display:flex; flex-direction:column; min-width:200px; max-width:90%; box-shadow:0 4px 14px #0006; }
+  .mentPop[hidden] { display:none; }
+  .mentPop button { text-align:left; background:transparent; border:0; padding:6px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mentPop button:hover { background:var(--card2); }
+  .ment { color:#5aa9e6; font-weight:600; }
+  .msg.mentionMe { border-color:#5aa9e6; box-shadow:0 0 0 1px #5aa9e6 inset; }
   .composer textarea { min-width:0; }
   .sendIco { display:none; }
   @media (max-width:600px) {
@@ -399,7 +407,8 @@
   .pin { background:var(--chip2); color:#fff; border:2px solid #fff; border-radius:11px; font:700 11px system-ui; text-align:center; line-height:18px; height:22px; width:40px; }
   #mapInfo { flex:1; min-width:0; }
   .mapbar button { white-space:nowrap; flex:none; }
-  @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } }
+  .mapbar .btnMapClose { font-weight:600; border-color:var(--mut); }
+  @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } .mapbar { flex-wrap:wrap; } #mapInfo { order:9; flex-basis:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #mapInfo:empty { display:none; } .mapbar .btnMapClose .lbl { display:inline; } }
   .newNode { font-size:10px; font-weight:700; background:#7c3aed; color:#fff; border-radius:8px; padding:0 6px; line-height:16px; vertical-align:middle; text-transform:uppercase; letter-spacing:.04em; }
   .wptPin { font-size:22px; line-height:1; text-align:center; filter:drop-shadow(0 1px 2px #000a); position:relative; }
   .wptPin span { position:absolute; left:50%; top:100%; transform:translateX(-50%); font:600 10px system-ui; color:#fff; background:#000a; border-radius:4px; padding:0 3px; white-space:nowrap; }
@@ -557,7 +566,7 @@
   body.advanced .adv { display:revert !important; }
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:var(--btn); border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
-  .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:999; max-width:90%; text-align:center; }
+  .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:3500; max-width:90%; text-align:center; }
   @media (max-width:640px) { .toast { width:max-content; max-width:calc(100% - 24px); font-size:14px; padding:7px 14px; border-radius:12px; bottom:76px; box-shadow:0 4px 14px #0009; } }
   .panel .leaflet-container { background:var(--deep); }
 
@@ -669,7 +678,9 @@
           <div class="emojiPop" hidden></div>
           <button class="emojiBtn" title="Emojis">😀</button>
           <button class="posBtn emojiBtn" title="Enviar mi posición solo a esta conversación">📍</button>
-          <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="200"></textarea>
+          <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="1800"></textarea>
+          <span class="msgCount" hidden></span>
+          <div class="mentPop" hidden></div>
           <button class="statsAll" title="Enviar mis estadísticas (batería, uso del canal, nodos) a esta conversación" disabled>📊</button>
           <button class="sendBtn primary" disabled title="Enviar"><span class="sendTxt">Enviar</span><span class="sendIco">➤</span></button>
         </div>
@@ -692,7 +703,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small">Centrar</button></div>
+      <div class="mapbar"><button class="btnMapClose small" title="Cerrar el mapa y volver a donde estabas">✕<span class="lbl"> Cerrar</span></button><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small" title="Centrar el mapa en las radios">◎<span class="lbl"> Centrar</span></button></div>
       <div id="map" class="map"></div>
     </section>
 
