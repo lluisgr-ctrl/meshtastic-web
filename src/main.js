@@ -1,4 +1,4 @@
-import { isNative, keepAlive } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
+import { isNative, keepAlive, nativePick } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -176,10 +176,16 @@ class Panel {
       else if (k === "canales") exportChannels(this);
       else exportFavorites(this);
     }));
-    this.q(".btnImpChats").onclick = () => { this.chatsOnly = true; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
-    this.q(".btnImpAny").onclick = () => { this.chatsOnly = false; this.q(".anyFile").value = ""; this.q(".anyFile").click(); };
-    this.q(".anyFile").onchange = (e) => {
-      const f = e.target.files[0]; e.target.value = "";
+    // En la APK, selector nativo (el del WebView da «could not be read» con muchos archivos).
+    const pickFile = (chats) => {
+      this.chatsOnly = chats;
+      if (!isNative) { this.q(".anyFile").value = ""; return this.q(".anyFile").click(); }
+      nativePick().then((f) => f && onFile(f), (err) => { if (!/cancel/i.test(err?.message || "")) alert("No se pudo abrir el archivo: " + (err?.message || err)); });
+    };
+    this.q(".btnImpChats").onclick = () => pickFile(true);
+    this.q(".btnImpAny").onclick = () => pickFile(false);
+    this.q(".anyFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; onFile(f); };
+    const onFile = (f) => {
       if (!f) return this.toast("No se ha elegido ningún archivo");
       this.toast(`📂 Leyendo «${f.name}» (${Math.max(1, Math.round(f.size / 1024))} KB)…`);
       if (this.chatsOnly) { this.chatsOnly = false; return this.importOfficial(f); }
