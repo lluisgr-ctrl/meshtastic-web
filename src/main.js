@@ -145,10 +145,10 @@ class Panel {
     this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
     { const sel = this.q(".nearKm"); if (sel) { sel.value = nearKm() + ""; sel.onchange = () => { localStorage.setItem("mesh.nearKm", sel.value); for (const n of this.state.nodes.values()) n.nearIn = undefined; this.toast(+sel.value ? `📍 Te avisaré si un favorito está a menos de ${fmtKm(+sel.value)}` : "📍 Aviso de cercanía desactivado"); this.checkNear(); }; } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
+    this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
       if (e.target.closest(".muteConv")) return this.toggleMute(this.state.current);
-      if (e.target.closest(".cmdConv")) return openBaseCmds(this, Number(this.state.current.split(":")[1]));
       if (e.target.closest(".toNode")) return this.nodeSheet(Number(this.state.current.slice(3)));
       if (e.target.closest(".delConv")) {
         // Borrar un privado: desaparece de la lista con sus mensajes (vuelve si esa persona escribe).
@@ -1828,8 +1828,9 @@ class Panel {
         ? `<button class="toWho toNode" title="Abrir la ficha de ${esc(toName)}"><span class="toLine"><span class="toPre">Para</span> <b>${esc(toName)}</b>${longN && longN !== toName ? ` <span class="toLong">${esc(longN)}</span>` : ""} <span class="toInfo">ⓘ</span></span><span class="toSub">${sub}</span></button>`
         : `<div class="toWho"><span class="toLine"><span class="toPre">Canal</span> <b>${esc(toName)}</b></span><span class="toSub">${sub}</span></div>`;
       this.q(".chatTitle").className = "chatTitle " + (t === "dm" ? "isDm" : "isCh");
-      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small cmdConv" title="Órdenes rápidas para un nodo base (/estado, /bat, /nodos…)">⚡<span class="lbl"> Órdenes</span></button>` : ""}${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
+      this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
       { const c = this.q(".composer") || this.q(".msgInput")?.parentElement; if (c) c.classList.toggle("toDm", t === "dm"); }
+      { const cb = this.q(".composer .cmdConv"); if (cb) cb.hidden = t !== "dm"; }
       this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado para ${toName}…` : `Mensaje para el canal ${toName} (lo leen todos)…`;
     }
     this.q(".sendBtn").disabled = !this.ready() && !s.myNum;
