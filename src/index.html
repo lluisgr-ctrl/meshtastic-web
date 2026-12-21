@@ -194,7 +194,7 @@
   .focusbar { grid-column:1/-1; margin-bottom:6px; }
   .npreview { position:fixed; z-index:50; max-width:300px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:12px; line-height:1.5; box-shadow:0 8px 24px rgba(0,0,0,.5); pointer-events:none; }
   .npreview .mut { color:var(--mut); font-size:11px; }
-  .bwOverlay { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
+  .bwOverlay { position:fixed; inset:0; z-index:3000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
   .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
   .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
   .xrow { display:flex; align-items:flex-start; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
@@ -245,6 +245,21 @@
   .composer { flex:none; display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
   .composer textarea { flex:1; resize:none; height:44px; padding:10px; }
   .composer { position:relative; }
+  .msgCount { position:absolute; right:96px; top:-17px; font-size:11px; padding:0 6px; border-radius:6px; background:var(--card2); color:var(--mut); pointer-events:none; }
+  .msgCount.over { color:#e0a030; }
+  .nearLbl { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--mut); flex-wrap:wrap; }
+  .nsBtns .mapbtn.nopos, .nsMapTop.nopos { opacity:.55; }
+  .nsMapTop { font-size:18px; padding:4px 8px; margin-right:6px; }
+  .partsTag { font-size:11px; color:var(--mut); }
+  .partsTag.wait { color:#e0a030; }
+  .enopos { font-size:12px; opacity:.5; margin-left:4px; }
+  .nearLbl select { padding:2px 6px; }
+  .mentPop { position:absolute; left:8px; bottom:100%; margin-bottom:4px; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:3px; display:flex; flex-direction:column; min-width:200px; max-width:90%; box-shadow:0 4px 14px #0006; }
+  .mentPop[hidden] { display:none; }
+  .mentPop button { text-align:left; background:transparent; border:0; padding:6px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mentPop button:hover { background:var(--card2); }
+  .ment { color:#5aa9e6; font-weight:600; }
+  .msg.mentionMe { border-color:#5aa9e6; box-shadow:0 0 0 1px #5aa9e6 inset; }
   .composer textarea { min-width:0; }
   .sendIco { display:none; }
   @media (max-width:600px) {
@@ -399,12 +414,13 @@
   .pin { background:var(--chip2); color:#fff; border:2px solid #fff; border-radius:11px; font:700 11px system-ui; text-align:center; line-height:18px; height:22px; width:40px; }
   #mapInfo { flex:1; min-width:0; }
   .mapbar button { white-space:nowrap; flex:none; }
-  @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } }
+  .mapbar .btnMapClose { font-weight:600; border-color:var(--mut); }
+  @media (max-width:640px) { .mapbar { padding:4px 6px; gap:4px; font-size:12px; } .mapbar button { padding:3px 8px; font-size:13px; min-height:0; } .mapbar .lbl { display:none; } .mapbar { flex-wrap:wrap; } #mapInfo { order:9; flex-basis:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #mapInfo:empty { display:none; } .mapbar .btnMapClose .lbl { display:inline; } }
   .newNode { font-size:10px; font-weight:700; background:#7c3aed; color:#fff; border-radius:8px; padding:0 6px; line-height:16px; vertical-align:middle; text-transform:uppercase; letter-spacing:.04em; }
   .wptPin { font-size:22px; line-height:1; text-align:center; filter:drop-shadow(0 1px 2px #000a); position:relative; }
   .wptPin span { position:absolute; left:50%; top:100%; transform:translateX(-50%); font:600 10px system-ui; color:#fff; background:#000a; border-radius:4px; padding:0 3px; white-space:nowrap; }
   #map.picking, #map.picking .leaflet-interactive { cursor:crosshair; }
-  .btnTrail.on { border-color:var(--acc); }
+  .btnTrail.on, .btnMapFilt.on, .btnMeasure.on { border-color:var(--acc); }
   .offOv { z-index:3000; }
   .offBar progress { flex:1; min-width:60px; } .offList { margin:4px 0 8px; padding-left:18px; font-size:13px; } .offOv h4 { margin:10px 0 2px; }
   .btnWpt.on { background:var(--acc); color:#06140c; }
@@ -413,7 +429,9 @@
   .wptIcons button.on { border-color:var(--acc); background:var(--btn); }
   .bwOverlay.wptOv { z-index:3000; }
   .wptOv label { display:flex; flex-direction:column; gap:2px; font-size:13px; margin-bottom:6px; }
-  .covBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 10px; font-size:13px; border-bottom:1px solid var(--line); background:var(--card2); }
+  .covBar, .measBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 10px; font-size:13px; border-bottom:1px solid var(--line); background:var(--card2); }
+  .measTip { background:#f59e0bdd; color:#111; border:0; font-weight:700; font-size:12px; padding:1px 5px; box-shadow:none; }
+  .measTip::before { display:none; }
   .covBar .covOk { color:#22c55e; font-weight:700; } .covBar .covBad { color:#ef4444; font-weight:700; }
   .covBar select { padding:2px 4px; font-size:12px; }
   .meDot { width:16px; height:16px; border-radius:50%; background:#3b82f6; border:3px solid #fff; box-shadow:0 0 0 4px #3b82f655; }
@@ -557,7 +575,7 @@
   body.advanced .adv { display:revert !important; }
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:var(--btn); border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
-  .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:999; max-width:90%; text-align:center; }
+  .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:3500; max-width:90%; text-align:center; }
   @media (max-width:640px) { .toast { width:max-content; max-width:calc(100% - 24px); font-size:14px; padding:7px 14px; border-radius:12px; bottom:76px; box-shadow:0 4px 14px #0009; } }
   .panel .leaflet-container { background:var(--deep); }
 
@@ -669,7 +687,9 @@
           <div class="emojiPop" hidden></div>
           <button class="emojiBtn" title="Emojis">😀</button>
           <button class="posBtn emojiBtn" title="Enviar mi posición solo a esta conversación">📍</button>
-          <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="200"></textarea>
+          <textarea class="msgInput" placeholder="Escribe un mensaje…" maxlength="1800"></textarea>
+          <span class="msgCount" hidden></span>
+          <div class="mentPop" hidden></div>
           <button class="statsAll" title="Enviar mis estadísticas (batería, uso del canal, nodos) a esta conversación" disabled>📊</button>
           <button class="sendBtn primary" disabled title="Enviar"><span class="sendTxt">Enviar</span><span class="sendIco">➤</span></button>
         </div>
@@ -692,7 +712,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small">Centrar</button></div>
+      <div class="mapbar"><button class="btnMapClose small" title="Cerrar el mapa y volver a donde estabas">✕<span class="lbl"> Cerrar</span></button><span id="mapInfo"></span><button class="btnMapFilt small" title="Qué nodos se ven: todos, solo favoritos o solo los que están al alcance (toca para cambiar)">👥<span class="lbl"> Todos</span></button><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnMeasure small" title="Medir: toca puntos en el mapa y te da la distancia y el rumbo">📏<span class="lbl"> Medir</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small" title="Centrar el mapa en las radios">◎<span class="lbl"> Centrar</span></button></div>
       <div id="map" class="map"></div>
     </section>
 
@@ -715,6 +735,7 @@
         <div class="radioInfo"></div>
         <p class="btns"><button class="btnPhoneGps small" hidden title="Tu radio usa la posición del GPS del móvil u ordenador (para radios sin GPS o sin señal)">📱 Dar mi GPS a la radio</button> <button class="btnTx small danger" hidden title="Deja la radio solo escuchando (sin emitir). Útil para cambiar la antena.">📴 Apagar emisión (TX)</button>
           <button class="btnNotif small">🔔 Activar notificaciones</button>
+          <label class="nearLbl" title="Te avisa cuando un nodo favorito se acerca a menos de esta distancia de tu radio (o de ti, si la radio no tiene posición)">📍 Avisar si un favorito está a menos de <select class="nearKm"><option value="0">no avisar</option><option value="0.5">500 m</option><option value="1">1 km</option><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option></select></label>
           <button class="btnAviso small adv" title="Configura un pulsador conectado a esta radio para enviar un aviso al canal principal">🔘 Botón de aviso</button></p>
       </details>
       <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>

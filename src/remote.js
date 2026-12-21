@@ -6,6 +6,7 @@ import { HW_MODELS } from "./hwmodels.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, b64 } from "./protoform.js";
+import { helpButton } from "./help.js";
 import { renderButtonWizard } from "./buttonwiz.js";
 
 const P = Protobuf;
@@ -297,6 +298,13 @@ function render(ctx, keepForm = false) {
   el.querySelector(".rread").onclick = () => readSel(ctx, num);
   el.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => command(ctx, num, b.dataset.cmd)));
   el.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => quick(ctx, num, b.dataset.q)));
+  // ℹ️ en cada ajuste rápido, con la misma explicación que en Configuración.
+  el.querySelectorAll(".qrow").forEach((row, i) => {
+    const q = QSET[i], [sec, name] = (q.help || "").split(".");
+    const fd = q.kind === "mod" ? null : P.Config.ConfigSchema.fields.find((f) => f.localName === sec)?.message?.fields.find((f) => f.localName === name);
+    const hb = q.help && helpButton(q.help, fd?.fieldKind === "enum" ? fd.enum : null);
+    if (hb) { row.querySelector("span").append(" ", hb[0]); row.after(hb[1]); }
+  });
   syncQset(el, r);
   el.querySelectorAll("[data-qsel]").forEach((x) => (x.onchange = () => { x.dataset.touched = "1"; syncQset(el, r); }));
   el.querySelectorAll("[data-qset]").forEach((b) => (b.onclick = () => quickSet(ctx, num, QSET[Number(b.dataset.qset)], el.querySelector(`[data-qsel="${b.dataset.qset}"]`).value)));
@@ -326,25 +334,25 @@ const BuzE = P.Config.Config_DeviceConfig_BuzzerMode;
 const iv = [[0, "Por defecto"], [900, "15 min"], [1800, "30 min"], [3600, "1 hora"], [10800, "3 horas"], [43200, "12 horas"], [86400, "24 horas"]];
 // Cada ajuste: dónde vive (cfg/mod + sección), cómo leerlo y cómo cambiarlo.
 const QSET = [
-  { label: "🎭 Rol", kind: "cfg", sec: "device", warn: "Cambiar el rol hace que el nodo se reinicie.",
+  { label: "🎭 Rol", help: "device.role", kind: "cfg", sec: "device", warn: "Cambiar el rol hace que el nodo se reinicie.",
     opts: [[RoleE.CLIENT, "Cliente (normal)"], [RoleE.CLIENT_MUTE, "Cliente silencioso (no repite)"], [RoleE.ROUTER, "Router (repetidor fijo)"], [RoleE.ROUTER_LATE, "Router tardío"], [RoleE.TRACKER, "Localizador (tracker)"], [RoleE.SENSOR, "Sensor"], [RoleE.CLIENT_HIDDEN, "Oculto"]].filter(([v]) => v !== undefined),
     cur: (r) => r.config.device?.role ?? r.metadata?.role, set: (c, v) => (c.role = Number(v)) },
-  { label: "📶 Preset LoRa", kind: "cfg", sec: "lora", warn: "⚠️ Si el nodo remoto cambia de preset y tu radio no, DEJARÁS DE OÍRLO y perderás el control remoto hasta cambiar el tuyo igual.",
+  { label: "📶 Preset LoRa", help: "lora.modemPreset", kind: "cfg", sec: "lora", warn: "⚠️ Si el nodo remoto cambia de preset y tu radio no, DEJARÁS DE OÍRLO y perderás el control remoto hasta cambiar el tuyo igual.",
     opts: [[PresetE.LONG_FAST, "Long Fast (por defecto)"], [PresetE.MEDIUM_FAST, "Medium Fast"], [PresetE.MEDIUM_SLOW, "Medium Slow"], [PresetE.LONG_MODERATE, "Long Moderate"], [PresetE.LONG_SLOW, "Long Slow"], [PresetE.SHORT_FAST, "Short Fast"], [PresetE.SHORT_SLOW, "Short Slow"]].filter(([v]) => v !== undefined),
     cur: (r) => (r.config.lora ? (r.config.lora.usePreset ? r.config.lora.modemPreset : "custom") : undefined), set: (c, v) => { c.usePreset = true; c.modemPreset = Number(v); } },
-  { label: "🛰️ GPS", kind: "cfg", sec: "position",
+  { label: "🛰️ GPS", help: "position.gpsMode", kind: "cfg", sec: "position",
     opts: [[GpsE.ENABLED, "Activado"], [GpsE.DISABLED, "Desactivado"], [GpsE.NOT_PRESENT, "No tiene GPS"]],
     cur: (r) => r.config.position?.gpsMode, set: (c, v) => (c.gpsMode = Number(v)) },
-  { label: "📍 Enviar posición cada", kind: "cfg", sec: "position",
+  { label: "📍 Enviar posición cada", help: "position.positionBroadcastSecs", kind: "cfg", sec: "position",
     opts: iv, cur: (r) => r.config.position?.positionBroadcastSecs, set: (c, v) => (c.positionBroadcastSecs = Number(v)) },
-  { label: "🔋 Ahorro de energía", kind: "cfg", sec: "power",
+  { label: "🔋 Ahorro de energía", help: "power.isPowerSaving", kind: "cfg", sec: "power",
     opts: [["1", "Activado"], ["0", "Desactivado"]], cur: (r) => (r.config.power ? (r.config.power.isPowerSaving ? "1" : "0") : undefined), set: (c, v) => (c.isPowerSaving = v === "1") },
-  { label: "🔕 Sonido (zumbador)", kind: "cfg", sec: "device", mute: true, warn: "Controla todos los pitidos del nodo (firmware 2.7 o superior). En firmware más antiguo no hace nada: usa el botón Silenciar sonido.",
+  { label: "🔕 Sonido (zumbador)", help: "device.buzzerMode", kind: "cfg", sec: "device", mute: true, warn: "Controla todos los pitidos del nodo (firmware 2.7 o superior). En firmware más antiguo no hace nada: usa el botón Silenciar sonido.",
     opts: [[BuzE.ALL_ENABLED, "Con sonido (todo)"], [BuzE.DISABLED, "Silenciado (nada)"], [BuzE.NOTIFICATIONS_ONLY, "Solo avisos de mensajes"], [BuzE.SYSTEM_ONLY, "Solo sonidos del sistema"]],
     cur: (r) => r.config.device?.buzzerMode, set: (c, v) => (c.buzzerMode = Number(v)) },
-  { label: "📴 Emisión (TX)", kind: "cfg", sec: "lora", warn: "⚠️ Con la emisión apagada el nodo ya NO podrá contestarte: perderás el control remoto y solo se podrá volver a activar desde el propio nodo (su app, USB o pantalla). Úsalo solo si hay alguien allí, p. ej. para cambiar la antena. La radio se reiniciará.",
+  { label: "📴 Emisión (TX)", help: "lora.txEnabled", kind: "cfg", sec: "lora", warn: "⚠️ Con la emisión apagada el nodo ya NO podrá contestarte: perderás el control remoto y solo se podrá volver a activar desde el propio nodo (su app, USB o pantalla). Úsalo solo si hay alguien allí, p. ej. para cambiar la antena. La radio se reiniciará.",
     opts: [["1", "Activada (normal)"], ["0", "Apagada (solo escucha)"]], cur: (r) => (r.config.lora ? (r.config.lora.txEnabled === false ? "0" : "1") : undefined), set: (c, v) => (c.txEnabled = v === "1") },
-  { label: "📊 Enviar telemetría cada", kind: "mod", sec: "telemetry",
+  { label: "📊 Enviar telemetría cada", help: "telemetry.deviceUpdateInterval", kind: "mod", sec: "telemetry",
     opts: iv, cur: (r) => r.module.telemetry?.deviceUpdateInterval, set: (c, v) => (c.deviceUpdateInterval = Number(v)) },
 ];
 
@@ -548,7 +556,7 @@ function renderEditor(ctx, el, r) {
   }
   const form = document.createElement("form");
   form.className = "pform";
-  renderForm(form, schema, value, { readOnly: ["id", "hwModel", "index", "publicKey", "isUnmessagable"] });
+  renderForm(form, schema, value, { path: kind === "owner" ? "user" : kind === "ch" ? "ch" : key, readOnly: ["id", "hwModel", "index", "publicKey", "isUnmessagable"] });
   form.oninput = () => (box.dataset.dirty = "1");
   box.append(form);
   const b = document.createElement("button");

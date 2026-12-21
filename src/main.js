@@ -10,6 +10,7 @@ import * as Rem from "./remote.js";
 import * as Wp from "./waypoints.js";
 import * as Cov from "./coverage.js";
 import * as Off from "./offlinemap.js";
+import { toggleMeasure } from "./measure.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -136,9 +137,12 @@ class Panel {
     }
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     this.q(".posBtn").onclick = () => this.sendMyPos();
+    this.q(".msgInput").addEventListener("input", () => { this.updateCount(); this.updateMentions(); });
+    this.q(".msgInput").addEventListener("blur", () => setTimeout(() => { const mp = this.q(".mentPop"); if (mp) mp.hidden = true; }, 150));
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
+    { const sel = this.q(".nearKm"); if (sel) { sel.value = nearKm() + ""; sel.onchange = () => { localStorage.setItem("mesh.nearKm", sel.value); for (const n of this.state.nodes.values()) n.nearIn = undefined; this.toast(+sel.value ? `📍 Te avisaré si un favorito está a menos de ${fmtKm(+sel.value)}` : "📍 Aviso de cercanía desactivado"); this.checkNear(); }; } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".chatTitle").onclick = (e) => {
       if (e.target.closest(".backConv")) return this.backToList();
@@ -187,6 +191,9 @@ class Panel {
     this.q(".btnWpt").onclick = () => Wp.startAddWpt(this);
     this.q(".btnOff").onclick = () => { if (!this.map) return this.toast("Abre primero el mapa"); Off.offlineMenu(this); };
     this.q(".btnTrail").onclick = () => { const off = localStorage.getItem("mesh.trails") === "0"; localStorage.setItem("mesh.trails", off ? "1" : "0"); this.toast(off ? "〰 Rastros visibles" : "Rastros ocultos"); Adv.renderMap(this); };
+    this.q(".btnMapClose").onclick = () => this.closeMap();
+    this.q(".btnMapFilt").onclick = () => this.cycleMapFilter();
+    this.q(".btnMeasure").onclick = () => toggleMeasure(this);
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
@@ -248,6 +255,27 @@ class Panel {
       const txt = `💤 ${this.nodeName(n.num)} (favorito) no se oye desde ${new Date(n.lastHeard).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}${where}`;
       this.toast(txt); this.addLog(txt);
       if (document.hidden) notify("Favorito callado", txt.slice(3));
+    }
+  }
+
+  // 📍 Un favorito entra en el radio elegido (LS mesh.nearKm, por defecto 1 km) alrededor de mi radio o de mí.
+  // Avisa al entrar; para volver a avisar tiene que alejarse 1,5 veces esa distancia. Solo posiciones de la última hora.
+  checkNear(num) {
+    const s = this.state, lim = nearKm();
+    if (!lim || !s.myNum) return;
+    for (const n of num != null ? [s.nodes.get(num)].filter(Boolean) : s.nodes.values()) {
+      if (!n.fav || n.num === s.myNum || !n.lat) continue;
+      const fresh = Math.max(n.posT || 0, n.lastHeard || 0) > Date.now() - 3600e3;
+      const d = this.distOf(n);
+      if (d == null || !fresh) continue;
+      if (d <= lim && !n.nearIn) {
+        n.nearIn = true;
+        const me = s.nodes.get(s.myNum), o = me?.lat ? me : this.meLoc;
+        const txt = `📍 ${this.nodeName(n.num)} (favorito) está cerca: ${fmtKm(d)} · ${bearingTxt(o.lat, o.lon, n.lat, n.lon).replace(/<[^>]+>/g, "")}`;
+        this.toast(txt); this.addLog(txt);
+        try { navigator.vibrate?.([120, 60, 120]); } catch {}
+        if (document.hidden) notify("Favorito cerca", txt.slice(3));
+      } else if (d > lim * 1.5) n.nearIn = false;
     }
   }
 
@@ -325,6 +353,7 @@ class Panel {
 
   setTab(t) {
     nodePreview(null);
+    if (t === "map" && !this._openingMap && this.state.tab !== "map") this.mapBack = this.state.tab;
     if (app.mode !== "advanced" && ADV_TABS.has(t)) t = "chat";
     this.state.tab = t;
     this.saveUi();
@@ -469,7 +498,7 @@ class Panel {
     });
     ev.onUserPacket.subscribe((p) => { Object.assign(this.getNode(p.from), userFields(p.data)); rememberName(p.from, p.data); this.renderSoon(); });
     ev.onWaypointPacket.subscribe((p) => Wp.onWaypoint(this, p));
-    ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) this.addTrail(p.from, f.lat, f.lon); this.renderSoon(); });
+    ev.onPositionPacket.subscribe((p) => { const f = posFields(p.data); Object.assign(this.getNode(p.from), f); if (f.lat) { this.addTrail(p.from, f.lat, f.lon); this.checkNear(p.from); } this.renderSoon(); });
     ev.onTelemetryPacket.subscribe((p) => {
       if (p.data.variant?.case === "deviceMetrics" && p.data.variant.value.batteryLevel) { const nn = this.getNode(p.from); nn.battery = p.data.variant.value.batteryLevel; if (p.data.variant.value.voltage) nn.voltage = p.data.variant.value.voltage; this.checkBattery(p.from); }
       if (p.from === s.myNum && p.data.variant?.case === "deviceMetrics") s.selfMetrics = p.data.variant.value;
@@ -640,6 +669,9 @@ class Panel {
     return n?.longName || n?.shortName || c?.[0] || c?.[1] || hexId(num);
   }
   hexId(num) { return hexId(num); }
+  distKm(a, b, c, d) { return distKm(a, b, c, d); }
+  fmtKm(k) { return fmtKm(k); }
+  bearingTxt(a, b, c, d) { return bearingTxt(a, b, c, d); }
   esc(s) { return esc(s); }
   saveMsgs() { saveMessages(this); }
 
@@ -671,7 +703,18 @@ class Panel {
       msg.replyTo = meta.replyId;
     }
     const list = (s.convs[key] ||= []);
-    if (list.some((x) => x.id === msg.id)) return;
+    if (list.some((x) => x.id === msg.id || x.ids?.includes(msg.id))) return;
+    // Mensaje partido «2/3 …»: se une a la burbuja del trozo anterior del mismo remitente (≤ 10 min).
+    const pm = !mine && /^(\d)\/(\d) ([\s\S]*)$/.exec(msg.text || "");
+    if (pm && +pm[1] > 1 && +pm[1] <= +pm[2]) {
+      const prev = [...list].reverse().find((x) => x.from === msg.from && !x.mine && x.parts && x.parts.n === +pm[2] && x.parts.got === +pm[1] - 1 && msg.time - x.time < 600e3);
+      if (prev) {
+        prev.text += " " + pm[3]; prev.parts.got++; prev.ids = [...(prev.ids || []), msg.id];
+        saveMessages(this); this.renderSoon();
+        return;
+      }
+    }
+    if (pm && pm[1] === "1" && +pm[2] > 1) { msg.text = pm[3]; msg.parts = { n: +pm[2], got: 1 }; }
     list.push(msg);
     if (list.length > MAX_MSGS) list.splice(0, list.length - MAX_MSGS);
     // Cuenta como no leído si no lo estás viendo: otra conversación, otra pestaña, otra radio
@@ -683,6 +726,10 @@ class Panel {
       // Un SOS avisa siempre (aunque el chat esté silenciado) y hace vibrar.
       this.toast(`🆘 SOS de ${this.nodeName(p.from)}`); try { navigator.vibrate?.([400, 200, 400, 200, 800]); } catch {}
       if (document.hidden) notify("🆘 SOS de " + this.nodeName(p.from), msg.text.replace(/\u0007/g, ""));
+    } else if (!mine && this.mentionsMe(msg.text)) {
+      // Te mencionan con @: avisa aunque el chat esté silenciado.
+      this.toast(`📣 ${this.nodeName(p.from)} te menciona`); try { navigator.vibrate?.([200, 100, 200]); } catch {}
+      if (document.hidden) notify("📣 " + this.nodeName(p.from) + " te menciona", msg.text);
     } else if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
@@ -809,7 +856,7 @@ class Panel {
     const hops = n.viaMqtt ? "🌐 por internet (MQTT)" : n.hops === undefined ? "saltos desconocidos" : n.hops === 0 ? "🐇 0 · te oye directo" : `🐇 ${n.hops} · pasa por ${n.hops} radio${n.hops === 1 ? "" : "s"}`;
     const row = (k, v) => (v ? `<tr><th>${k}</th><td>${v}</td></tr>` : "");
     box.innerHTML = `<div class="nsHead"><span class="avatar">${esc(n.shortName || "?")}</span><div class="nsName"><b>${esc(n.shortName || hexId(n.num))}</b><span>${esc(n.longName || "")}</span></div>
-      <button class="nsFav ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button><button class="small nsClose" title="Cerrar">✕</button></div>
+      <button class="nsFav ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button><button class="small nsMapTop${n.lat ? "" : " nopos"}" title="${n.lat ? "Ver en el mapa" : "Sin posición: toca para pedírsela"}">🗺️</button><button class="small nsClose" title="Cerrar">✕</button></div>
       <div class="nsState"><span class="reach ${rc.cls}" title="${esc(rc.title || "")}">${rc.label}</span>${n.lastHeard ? " · oído " + ago(n.lastHeard) : ""}</div>
       <table class="nsTable">
         ${row("Camino", hops)}
@@ -818,7 +865,7 @@ class Panel {
         ${row("Batería", (n.battery ? (n.battery > 100 ? "🔌 con cable" : "🔋 " + n.battery + " %") + (n.voltage ? " · " + n.voltage.toFixed(2) + " V" : "") : n.batq?.pending ? "⏳ pidiendo…" : '<span class="mut">sin dato</span>') + ` <button class="tiny nsBat" title="Pedirle ahora su batería">${n.battery ? "🔄" : "🔋 Pedir"}</button>`)}
         ${row("Distancia", km != null ? fmtKm(km) + " · " + bearingTxt(me.lat, me.lon, n.lat, n.lon) + (this.meLoc ? ' <small class="mut">de tu radio</small>' : "") : "")}
         ${row("", n.lat && this.meLoc ? `${fmtKm(distKm(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon))} · ${bearingTxt(this.meLoc.lat, this.meLoc.lon, n.lat, n.lon)} <small class="mut" title="Calculado con la ubicación del móvil u ordenador">de ti</small>` : "")}
-        ${row("Posición", n.lat ? `<a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""}` : "")}
+        ${row("Posición", n.lat ? `<a href="#" class="nsMapLink" title="Ver en el mapa de la app">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""} <a class="mut" target="_blank" rel="noopener" title="Abrir en OpenStreetMap (web)" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">↗</a>` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
         ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
       </table>
@@ -826,17 +873,22 @@ class Panel {
     const bt = box.querySelector(".nsBtns");
     const add = (label, title, fn, cls) => { const b = document.createElement("button"); b.className = "small" + (cls ? " " + cls : ""); b.textContent = label; b.title = title; b.onclick = fn; bt.append(b); };
     add("💬 Mensaje", "Enviarle un mensaje privado", () => { ov.close(); this.openConv("dm:" + n.num); }, "msgbtn");
+    add("🗺️ Mapa", n.lat ? "Ver este nodo en el mapa" : "Aún no sé dónde está: le pido la posición", () => {
+      if (!n.lat) { this.toast("Aún no tiene posición: se la pido"); return this.probe(n, "pos"); }
+      ov.close(); this.mapFocus = n.num; this.openMap();
+    }, "mapbtn" + (n.lat ? "" : " nopos"));
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
     add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
     if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
-    if (n.lat) add("🗺️ Ver en el mapa", "Centrar el mapa en este nodo", () => { ov.close(); this.mapFocus = n.num; this.setTab("map"); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
       add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
     }
     box.querySelector(".nsBat").onclick = () => this.probe(n, "bat");
+    box.querySelector(".nsMapTop").onclick = () => bt.querySelector(".mapbtn").click();
+    box.querySelector(".nsMapLink")?.addEventListener("click", (e) => { e.preventDefault(); ov.close(); this.mapFocus = n.num; this.openMap(); });
     box.querySelector(".nsFav").onclick = () => { this.toggleFav(n); setTimeout(() => this.drawSheet(), 50); };
     box.querySelector(".nsRes").addEventListener("click", (e) => { const t = e.target.closest(".nlink"); if (t) this.nodeSheet(Number(t.dataset.num)); });
   }
@@ -991,17 +1043,78 @@ class Panel {
     const text = input.value.trim();
     if (!text) return;
     if (!this.ready() && !s.myNum) return this.toast("Conecta una radio primero");
-    if (new TextEncoder().encode(text).length > 200) return this.toast("Mensaje demasiado largo (máx. ~200 bytes)");
-    input.value = "";
+    const parts = splitMsg(text);
+    if (parts.length > 9) return this.toast("Mensaje demasiado largo (máx. 9 trozos)");
+    input.value = ""; this.updateCount();
     const rep = this.replyTo?.key === s.current ? this.replyTo.id : undefined;
     this.setReply(null);
     if (!this.ready()) {
       // Sin conexión: queda en cola (guardado) y sale solo cuando la radio vuelva a estar lista.
-      (s.convs[s.current] ||= []).push({ id: "q" + Date.now(), from: s.myNum, mine: true, text, time: Date.now(), status: "queued", replyTo: rep });
+      parts.forEach((t, i) => (s.convs[s.current] ||= []).push({ id: "q" + Date.now() + "_" + i, from: s.myNum, mine: true, text: t, time: Date.now(), status: "queued", replyTo: i ? undefined : rep }));
       saveMessages(this); this.renderAll();
       return this.toast("🕓 En cola: saldrá al reconectar");
     }
-    return this.sendTextTo(s.current, text, rep);
+    if (parts.length === 1) return this.sendTextTo(s.current, text, rep);
+    // Mensaje largo: se parte en trozos «1/3 …», enviados uno tras otro con una pausa para no saturar el canal.
+    const key = s.current;
+    this.toast(`✂️ Mensaje largo: se envía en ${parts.length} partes`);
+    for (let i = 0; i < parts.length; i++) {
+      if (!this.ready() || this.state !== s) return;
+      this.sendTextTo(key, parts[i], i ? undefined : rep);
+      if (i < parts.length - 1) await new Promise((r) => setTimeout(r, 2500));
+    }
+  }
+
+  // ¿El texto me menciona? (@nombre corto o @nombre largo sin espacios, sin distinguir mayúsculas)
+  mentionsMe(text) {
+    const s = this.state;
+    if (!text || !text.includes("@") || !s.myNum) return false;
+    const me = s.nodes.get(s.myNum) || {};
+    const mine = [me.shortName, me.longName?.replace(/\s+/g, "")].filter(Boolean).map((x) => x.toLowerCase());
+    return [...text.matchAll(/@([^\s@]+)/g)].some((x) => mine.includes(x[1].replace(/[.,:;!?)]+$/, "").toLowerCase()));
+  }
+
+  // Al escribir «@…» sugiere nodos (los oídos más recientemente primero); tocar uno lo inserta.
+  updateMentions() {
+    const input = this.q(".msgInput"), pop = this.q(".mentPop");
+    if (!input || !pop) return;
+    const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const mt = before.match(/(^|\s)@([^\s@]*)$/);
+    if (!mt) { pop.hidden = true; return; }
+    const q = mt[2].toLowerCase(), s = this.state;
+    const list = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.shortName)
+      .filter((n) => !q || n.shortName.toLowerCase().startsWith(q) || (n.longName || "").toLowerCase().includes(q))
+      .sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 6);
+    if (!list.length) { pop.hidden = true; return; }
+    pop.innerHTML = "";
+    for (const n of list) {
+      const b = document.createElement("button");
+      b.innerHTML = `<b>@${esc(n.shortName)}</b> <span class="mut">${esc(n.longName || "")}</span>`;
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => {
+        const start = before.length - mt[2].length - 1;
+        input.value = input.value.slice(0, start) + "@" + n.shortName + " " + input.value.slice(before.length);
+        const c = start + n.shortName.length + 2; input.setSelectionRange(c, c);
+        pop.hidden = true; input.focus(); this.updateCount();
+      };
+      pop.append(b);
+    }
+    pop.hidden = false;
+  }
+
+  // Contador de bytes bajo el cuadro de texto: aparece al acercarse al límite y avisa si se partirá.
+  updateCount() {
+    const input = this.q(".msgInput"), el = this.q(".msgCount");
+    if (!input || !el) return;
+    input.style.height = "";
+    if (input.scrollHeight > input.clientHeight + 4) input.style.height = Math.min(input.scrollHeight + 2, 120) + "px";
+    const n = new TextEncoder().encode(input.value.trim()).length;
+    if (n < 140) { el.hidden = true; return; }
+    el.hidden = false;
+    const k = n > MSG_MAX ? splitMsg(input.value.trim()).length : 1;
+    el.textContent = k > 1 ? `${n} · ${k} partes` : `${n}/${MSG_MAX}`;
+    el.classList.toggle("over", k > 1);
+    el.title = k > 1 ? `Pasa de ${MSG_MAX} bytes: se enviará en ${k} mensajes («1/${k} …»)` : `Bytes usados de ${MSG_MAX} (los acentos y emojis cuentan más)`;
   }
 
   // Envía los mensajes que quedaron en cola mientras no había conexión.
@@ -1531,6 +1644,9 @@ class Panel {
         head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${hhmm(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + hhmm(m.time) + easyMark)
         : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + hhmm(m.time) + mark) + rxTxt;
+      if (m.parts) head.insertAdjacentHTML("beforeend", m.parts.got < m.parts.n
+        ? ` · <span class="partsTag wait" title="Mensaje largo en trozos: faltan ${m.parts.n - m.parts.got}">✂️ ${m.parts.got}/${m.parts.n}…</span>`
+        : ` · <span class="partsTag" title="Mensaje largo que llegó en ${m.parts.n} trozos, unidos aquí">✂️ ${m.parts.n}</span>`);
       div.dataset.id = m.id || "";
       let qd = null;
       if (m.replyTo) {
@@ -1542,8 +1658,9 @@ class Panel {
       }
       const body = document.createElement("div");
       body.className = "mtext";
-      body.innerHTML = linkify(esc((m.text || "").replace(/\u0007/g, "")));
+      body.innerHTML = linkify(esc((m.text || "").replace(/\u0007/g, ""))).replace(/(^|\s)(@[^\s<@]+)/g, '$1<span class="ment">$2</span>');
       if (isSos(m.text)) div.classList.add("sos");
+      else if (!m.mine && this.mentionsMe(m.text)) div.classList.add("mentionMe");
       div.append(head, body);
       if (qd) head.after(qd);
       if (m.reacts && Object.keys(m.reacts).length) {
@@ -1562,7 +1679,7 @@ class Panel {
         const wb = document.createElement("button");
         wb.className = "statsbtn ping"; wb.textContent = "🗺️ Ver";
         wb.title = "Ver este punto en el mapa";
-        wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.setTab("map"); };
+        wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.openMap(); };
         body.prepend(wb);
       }
       if (m.text && !m.pos) {
@@ -1749,7 +1866,7 @@ class Panel {
       const test = !p ? "" : p.pending ? `<div class="etest wait">⏳ Probando…</div>`
         : p.ok ? `<div class="etest ok">✅ Responde · ${ago(p.t)}</div>`
         : `<div class="etest bad">❌ No responde · ${ago(p.t)}</div>`;
-      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${this.isNewNode(n) ? ` <span class="newNode" title="Nodo nuevo: oído por primera vez ${esc(ago(this.state.firstSeen[n.num]))}">nuevo</span>` : ""}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : ""}<span class="esub esubIn">${esc(n.longName || "")}</span></div>
+      card.innerHTML = `<div class="emain"><div class="etitle"><button class="estar ${n.fav ? "on" : ""}" title="${n.fav ? "Quitar de favoritos" : "Marcar como favorito"}">${n.fav ? "★" : "☆"}</button>${esc(n.shortName || "!" + hexId(n.num).slice(-4))}${this.isNewNode(n) ? ` <span class="newNode" title="Nodo nuevo: oído por primera vez ${esc(ago(this.state.firstSeen[n.num]))}">nuevo</span>` : ""}${n.lat ? `<button class="emap" title="Ver dónde está en el mapa">🗺️</button>` : `<span class="enopos" title="Sin posición: no se puede ver en el mapa (en su ficha puedes pedírsela)">📍?</span>`}<span class="esub esubIn">${esc(n.longName || "")}</span></div>
         <div class="esub esubOut">${esc(n.longName || "")}</div>
         <div class="estate"><span class="reach ${rc.cls}" title="${esc(rc.title || "")}">${rc.label.slice(0, 2)}<span class="rl">${rc.label.slice(2)}</span></span>${n.viaMqtt ? ` · <span title="Llega por internet">🌐 MQTT</span>` : n.hops !== undefined ? ` · <span class="ehops" title="${n.hops === 0 ? "Directo (0 saltos)" : n.hops + (n.hops === 1 ? " salto" : " saltos")}">${n.hops} 🐇</span>` : ""}${n.lastHeard ? " · " + ago(n.lastHeard) : ""}${batHtml(n)}</div>${app.mode === "advanced" ? this.techLine(n) : ""}${test}</div>
         <div class="ebtns"><button class="msgbtn" title="Enviar mensaje privado">💬<span class="bl"> Mensaje</span></button><button class="etestbtn" title="Comprobar si responde">📶<span class="bl"> Probar</span></button><button class="emorebtn" title="Ficha completa: señal, aparato, traceroute, posición…">⋯<span class="bl"> Más</span></button></div>`;
@@ -1761,7 +1878,7 @@ class Panel {
       if (ab) ab.onclick = (e) => { e.stopPropagation(); this.probe(n, "bat"); };
       card.querySelector(".emain").addEventListener("click", (e) => { if (!e.target.closest("button")) this.nodeSheet(n.num); });
       const mb = card.querySelector(".emap");
-      if (mb) mb.onclick = () => { this.mapFocus = n.num; this.setTab("map"); };
+      if (mb) mb.onclick = () => { this.mapFocus = n.num; this.openMap(); };
       el.append(card);
     }
   }
@@ -1992,7 +2109,35 @@ class Panel {
     if (!tr?.ok || !tr.goN) return this.toast("No hay ruta de traceroute para dibujar");
     this.mapRoute = { to: n.num, go: tr.goN, back: tr.backN || null, snrTo: tr.snrTo, snrBack: tr.snrBack };
     this.map && (this.map._fitted = false);
-    this.setTab("map");
+    this.openMap();
+  }
+
+  // Abre el mapa desde otra pantalla (ficha, traceroute, punto…) recordando de dónde vienes para «✕ Cerrar».
+  openMap() {
+    const from = this.state.tab, ov = document.querySelector(".trSplash, .nodeSheet");
+    ov?.remove?.();
+    this.mapBack = from !== "map" ? from : this.mapBack;
+    this._openingMap = true; this.setTab("map"); this._openingMap = false;
+  }
+  // Filtro del mapa (LS mesh.mapFilter): todos, solo favoritos o solo al alcance. Mi radio y el nodo enfocado salen siempre.
+  mapKeep(n) {
+    const f = localStorage.getItem("mesh.mapFilter") || "all";
+    if (f === "all" || n.num === this.state.myNum || n.num === this.mapFocus) return true;
+    const R = this.mapRoute;
+    if (R && (R.to === n.num || R.go?.includes(n.num) || R.back?.includes(n.num))) return true;
+    return !!NODE_CHIPS[f]?.f(n, this);
+  }
+  cycleMapFilter() {
+    const order = ["all", "fav", "ok"], cur = localStorage.getItem("mesh.mapFilter") || "all";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    localStorage.setItem("mesh.mapFilter", next);
+    this.toast({ all: "🗺️ Mapa: todos los nodos", fav: "🗺️ Mapa: solo favoritos", ok: "🗺️ Mapa: solo los que están al alcance" }[next]);
+    Adv.renderMap(this);
+  }
+  closeMap() {
+    const back = this.mapBack || "chat";
+    this.mapBack = null; this.mapRoute = null;
+    this.setTab(back);
   }
 
   // Ventana con el resultado del traceroute: se abre al lanzarlo y se rellena al llegar la respuesta.
@@ -2136,6 +2281,32 @@ class Panel {
 }
 
 // ---------- Funciones comunes ----------
+
+// Distancia del aviso de favorito cerca (km); 0 = no avisar.
+function nearKm() { const v = localStorage.getItem("mesh.nearKm"); return v == null ? 1 : +v || 0; }
+// Límite práctico de un mensaje de texto Meshtastic (bytes UTF-8).
+const MSG_MAX = 200;
+// Parte un texto largo en trozos de ≤ MSG_MAX bytes con prefijo «1/3 », cortando por espacios si se puede.
+function splitMsg(text) {
+  const enc = new TextEncoder(), len = (t) => enc.encode(t).length;
+  if (len(text) <= MSG_MAX) return [text];
+  for (let total = 2; total <= 20; total++) {
+    const out = []; let rest = text;
+    while (rest) {
+      const pre = `${out.length + 1}/${total} `, room = MSG_MAX - len(pre);
+      if (len(rest) <= room) { out.push(pre + rest); rest = ""; break; }
+      let cut = 0, chars = [...rest], b = 0;
+      for (let j = 0; j < chars.length; j++) { b += len(chars[j]); if (b > room) break; cut = j + 1; }
+      const head = chars.slice(0, cut).join(""), sp = head.lastIndexOf(" ");
+      const piece = sp > room * 0.5 ? head.slice(0, sp) : head;
+      out.push(pre + piece.trimEnd()); rest = rest.slice(piece.length).trimStart();
+      if (out.length > total) break;
+    }
+    if (out.length === total) return out;
+  }
+  return Array(99);
+}
+
 function userFields(u) { const r = { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; if (u.publicKey?.length) r.pk = u.publicKey; return r; }
 // Rol del nodo: texto corto, explicación y clase de color.
 const ROLES = {
@@ -2379,7 +2550,7 @@ function showGuide() {
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
     <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
-    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo. <b>📈 Red en 24 h</b>: uso del canal y nodos activos (un dato cada 5 min con la app conectada). Avisos: 🪫 si tu radio o un favorito baja del 20 % y 💤 si un favorito deja de oírse más de 2 h (chip «Favoritos callados» en Nodos).</p>
+    <h4>⚙️ Radio</h4><p>Estado de tu radio, añadir canales o contactos con QR, y guardar o cargar copias en un archivo. <b>📈 Red en 24 h</b>: uso del canal y nodos activos (un dato cada 5 min con la app conectada). Avisos: 🪫 si tu radio o un favorito baja del 20 % y 💤 si un favorito deja de oírse más de 2 h (chip «Favoritos callados» en Nodos). 📍 Avisa también cuando un favorito se acerca a menos de la distancia que elijas (por defecto 1 km).</p>
     <h4>Básico y Avanzado</h4><p>Básico enseña lo necesario con letra grande. Avanzado añade telemetría, configuración completa (con buscador), paquetes y control remoto de otras radios.</p>
     <h4>◐ Tema</h4><p>Cambia entre oscuro y claro (el claro se lee mejor al sol).</p>
     <p class="mut">Puedes probarlo todo sin radio con «Probar sin radio (modo demo)».</p></div>`;
@@ -2388,7 +2559,7 @@ function showGuide() {
   ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".gClose")) close(); });
 }
 setInterval(() => app.panels.forEach((p) => p.state.tab === "nodes" && p.renderSoon()), 30000);
-setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); }), 60000);
+setInterval(() => app.panels.forEach((p) => { p.checkQuiet(); p.sampleNet(); p.checkNear(); }), 60000);
 addPanel();
 setMode(app.mode);
 resumeBle();

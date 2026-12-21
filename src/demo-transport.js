@@ -11,7 +11,7 @@ const FAKE_NODES = [
   { num: 0x12345678, longName: "Coche Luis", shortName: "COCH", hw: 43, lat: 40.43, lon: -3.69, bat: 54, snr: -3.25, hops: 1, role: 0 },
   { num: 0x0f00ba12, longName: "Repetidor Norte", shortName: "RPN", hw: 4, lat: 40.5, lon: -3.65, bat: 101, snr: -9, hops: 2, role: 2 },
 ];
-const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍"];
+const FAKE_LINES = ["¿Alguien me copia?", "Llegando al punto de encuentro", "Batería al 50%, todo bien", "Recibido 👍", "@YO1 ¿me oyes desde ahí?"];
 
 export class DemoTransport {
   constructor(n) {
@@ -113,6 +113,12 @@ export class DemoTransport {
     for (let i = 0; i < 4; i++) this._fakeTelemetry();
     this._selfTelemetry();
     setTimeout(() => this._fakeIncoming(), 2500);
+    // Demo: COCH manda un mensaje largo partido en dos trozos («1/2 …», «2/2 …»), como hacen las apps al pasar de 200 bytes.
+    [["1/2 Salimos a las ocho desde Badalona hacia el Montnegre para revisar el nodo solar.", 4000], ["2/2 Llevad agua y una radio cargada; quien venga que avise antes de las diez.", 6500]].forEach(([t, ms]) => setTimeout(() => {
+      const n = FAKE_NODES[1];
+      this._emit({ payloadVariant: { case: "packet", value: { from: n.num, to: BROADCAST, id: rand(), channel: 0, rxTime: Math.trunc(Date.now() / 1000), rxSnr: n.snr, hopStart: 3, hopLimit: 2,
+        payloadVariant: { case: "decoded", value: { portnum: 1, payload: new TextEncoder().encode(t) } } } } });
+    }, ms));
     // Demo: BASE marca un punto en el mapa (waypoint) como haría la app oficial.
     setTimeout(() => {
       const wp = create(M.WaypointSchema, { id: 4242, latitudeI: 404200000, longitudeI: -37000000, name: "Fuente", description: "Punto de encuentro", icon: 0x1f6a9, expire: Math.floor(Date.now() / 1000) + 86400 });
