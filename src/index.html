@@ -494,6 +494,8 @@
   .qrow { display:flex; align-items:center; gap:6px; padding:2px 0; }
   .qrow > span { width:165px; flex:none; font-size:13px; } .qrow select { flex:1; min-width:0; padding:3px 6px; }
   .qrow small { width:110px; flex:none; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:640px) { .qrow { flex-wrap:wrap; padding:5px 0; border-bottom:1px solid var(--line); row-gap:4px; } .qrow > span { order:1; flex:1 0 50%; width:auto; font-size:14px; } .qrow small { order:2; width:auto; max-width:45%; text-align:right; } .qrow select { order:3; flex:1 1 60%; font-size:15px; padding:4px 6px; } .qrow button { order:4; } }
+  .msgPin { font-size:26px; line-height:30px; text-align:center; filter:drop-shadow(0 1px 2px #000a); }
   .rmore { margin:10px 0; } .rmore > summary { cursor:pointer; }
   .ndet .hwm { font-weight:600; color:#c9d4e0; margin-right:6px; }
   .ndet .role { margin-right:6px; }
@@ -506,7 +508,7 @@
   .rk code { color:var(--mut); }
   .rmodal { position:absolute; inset:0; background:rgba(5,10,15,.7); z-index:1000; display:flex; align-items:flex-start; justify-content:center; padding:16px; overflow:auto; }
   .rbox { background:var(--bg); border:1px solid var(--line); border-radius:12px; width:100%; max-width:720px; }
-  .rhead { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); border-radius:12px 12px 0 0; position:sticky; top:0; }
+  .rhead { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); border-radius:12px 12px 0 0; position:sticky; top:-16px; z-index:5; }
   .rbody { padding:10px 14px 16px; }
   .rbody h4 { margin:14px 0 6px; }
   .qcam { display:none; position:relative; max-width:420px; margin:0 auto 8px; border-radius:10px; overflow:hidden; background:#000; }
