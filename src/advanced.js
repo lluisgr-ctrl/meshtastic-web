@@ -131,6 +131,13 @@ export function renderMap(ctx) {
     }
   }
   drawWpts(ctx);
+  // 📍 Posición de un mensaje del chat («🗺️ Ver»): marca naranja y centrada la primera vez.
+  if (ctx.mapPoint) {
+    const P0 = ctx.mapPoint;
+    ctx.layer.addLayer(L.marker([P0.lat, P0.lon], { icon: L.divIcon({ className: "", html: '<div class="msgPin">📍</div>', iconSize: [30, 30], iconAnchor: [15, 28] }) })
+      .bindTooltip(`${ctx.esc(P0.label || "Posición del mensaje")}<br>${P0.lat.toFixed(5)}, ${P0.lon.toFixed(5)}`, { permanent: true, direction: "top", offset: [0, -26] }));
+    if (P0.go) { P0.go = false; ctx.map._fitted = true; ctx.map.setView([P0.lat, P0.lon], 15); }
+  }
   drawCoverage(ctx);
   // Dónde estoy (GPS del móvil/ordenador), si se ha pedido con 📍.
   if (ctx.meLoc) {

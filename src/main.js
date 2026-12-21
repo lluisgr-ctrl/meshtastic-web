@@ -1687,6 +1687,16 @@ class Panel {
         wb.title = "Ver este punto en el mapa";
         wb.onclick = () => { this.wptFocus = m.wpt; this.map && (this.map._fitted = true); this.openMap(); };
         body.prepend(wb);
+      } else {
+        // Mensaje con coordenadas (📍 Mi posición, SOS, enlaces de Google Maps/OSM o «41.45, 2.24» a mano): botón para verlas en el mapa.
+        const ll = coordsIn(m.text);
+        if (ll) {
+          const wb = document.createElement("button");
+          wb.className = "statsbtn ping"; wb.textContent = "🗺️ Ver";
+          wb.title = "Ver esta posición en el mapa de la app";
+          wb.onclick = (e) => { e.stopPropagation(); this.mapPoint = { ...ll, label: (m.mine ? "Yo" : this.nodeName(m.from)) + " · " + hhmm(m.time), go: true }; this.openMap(); };
+          body.prepend(wb);
+        }
       }
       if (m.text && !m.pos) {
         body.title = "Toca para reaccionar, responder o copiar";
@@ -2142,7 +2152,7 @@ class Panel {
   }
   closeMap() {
     const back = this.mapBack || "chat";
-    this.mapBack = null; this.mapRoute = null;
+    this.mapBack = null; this.mapRoute = null; this.mapPoint = null;
     this.setTab(back);
   }
 
@@ -2288,6 +2298,15 @@ class Panel {
 
 // ---------- Funciones comunes ----------
 
+// Coordenadas dentro de un texto: enlaces de mapas (q=, mlat=/mlon=, @lat,lon) o «lat, lon» con decimales.
+function coordsIn(t) {
+  if (!t) return null;
+  const m = /[?&](?:q|query|ll)=(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(t) || /mlat=(-?\d{1,2}\.\d+)&mlon=(-?\d{1,3}\.\d+)/.exec(t)
+    || /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/.exec(t) || /(?:^|[^\d.])(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})(?![\d.])/.exec(t);
+  if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon) ? { lat, lon } : null;
+}
 // Distancia del aviso de favorito cerca (km); 0 = no avisar.
 function nearKm() { const v = localStorage.getItem("mesh.nearKm"); return v == null ? 1 : +v || 0; }
 // Límite práctico de un mensaje de texto Meshtastic (bytes UTF-8).
