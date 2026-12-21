@@ -95,13 +95,16 @@ export function renderMap(ctx) {
   ctx._clearing = true; ctx.layer.clearLayers(); ctx._clearing = false;
   const s = ctx.state;
   const pts = [];
+  const mf = localStorage.getItem("mesh.mapFilter") || "all";
+  let hidden = 0;
   for (const n of s.nodes.values()) {
     if (!n.lat) continue;
+    if (!ctx.mapKeep(n)) { hidden++; continue; }
     const me = n.num === s.myNum;
     const fresh = n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3;
     const m = L.marker([n.lat, n.lon], { icon: L.divIcon({ className: "", html: `<div class="pin ${me ? "me" : fresh ? "fresh" : ""}">${ctx.esc(n.shortName || "?")}</div>`, iconSize: [40, 22], iconAnchor: [20, 11] }) });
     // Tocar el nodo abre directamente su ficha (antes: burbuja con botón, que se perdía al redibujar el mapa).
-    m.on("click", () => ctx.nodeSheet(n.num));
+    m.on("click", () => (ctx.meas ? ctx.meas.addNode(n) : ctx.nodeSheet(n.num)));
     ctx.layer.addLayer(m);
     pts.push([n.lat, n.lon]);
     if (ctx.mapFocus === n.num) { ctx.mapFocus = null; ctx.map._fitted = true; ctx.map.setView([n.lat, n.lon], 14); }
@@ -137,7 +140,9 @@ export function renderMap(ctx) {
   }
   // Ruta del traceroute: ida (naranja, continua) y vuelta (azul, discontinua). Los nodos sin posición se saltan.
   const nw = s.wpts?.size || 0;
-  let info = (pts.length ? `${pts.length} nodos en el mapa` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · 📌 ${nw}` : "") + (nTrails ? ` · 〰 ${nTrails}` : "");
+  const fb = ctx.q(".btnMapFilt");
+  if (fb) { fb.innerHTML = { all: "👥<span class=\"lbl\"> Todos</span>", fav: "⭐<span class=\"lbl\"> Favoritos</span>", ok: "🟢<span class=\"lbl\"> Al alcance</span>" }[mf] || "👥"; fb.classList.toggle("on", mf !== "all"); }
+  let info = (pts.length ? `${pts.length} nodos en el mapa` + (hidden ? ` (${hidden} ocultos por el filtro)` : "") : hidden ? `Ningún nodo con este filtro (${hidden} ocultos)` : "Ningún nodo ha enviado su posición todavía.") + (nw ? ` · 📌 ${nw}` : "") + (nTrails ? ` · 〰 ${nTrails}` : "");
   const R = ctx.mapRoute;
   ctx.q(".btnRouteOff").hidden = !R;
   if (R) {

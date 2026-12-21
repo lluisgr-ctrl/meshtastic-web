@@ -10,6 +10,7 @@ import * as Rem from "./remote.js";
 import * as Wp from "./waypoints.js";
 import * as Cov from "./coverage.js";
 import * as Off from "./offlinemap.js";
+import { toggleMeasure } from "./measure.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -191,6 +192,8 @@ class Panel {
     this.q(".btnOff").onclick = () => { if (!this.map) return this.toast("Abre primero el mapa"); Off.offlineMenu(this); };
     this.q(".btnTrail").onclick = () => { const off = localStorage.getItem("mesh.trails") === "0"; localStorage.setItem("mesh.trails", off ? "1" : "0"); this.toast(off ? "〰 Rastros visibles" : "Rastros ocultos"); Adv.renderMap(this); };
     this.q(".btnMapClose").onclick = () => this.closeMap();
+    this.q(".btnMapFilt").onclick = () => this.cycleMapFilter();
+    this.q(".btnMeasure").onclick = () => toggleMeasure(this);
     this.q(".btnRouteOff").onclick = () => { this.mapRoute = null; Adv.renderMap(this); };
     Adv.bindMaintenance(this);
   }
@@ -666,6 +669,9 @@ class Panel {
     return n?.longName || n?.shortName || c?.[0] || c?.[1] || hexId(num);
   }
   hexId(num) { return hexId(num); }
+  distKm(a, b, c, d) { return distKm(a, b, c, d); }
+  fmtKm(k) { return fmtKm(k); }
+  bearingTxt(a, b, c, d) { return bearingTxt(a, b, c, d); }
   esc(s) { return esc(s); }
   saveMsgs() { saveMessages(this); }
 
@@ -697,7 +703,18 @@ class Panel {
       msg.replyTo = meta.replyId;
     }
     const list = (s.convs[key] ||= []);
-    if (list.some((x) => x.id === msg.id)) return;
+    if (list.some((x) => x.id === msg.id || x.ids?.includes(msg.id))) return;
+    // Mensaje partido «2/3 …»: se une a la burbuja del trozo anterior del mismo remitente (≤ 10 min).
+    const pm = !mine && /^(\d)\/(\d) ([\s\S]*)$/.exec(msg.text || "");
+    if (pm && +pm[1] > 1 && +pm[1] <= +pm[2]) {
+      const prev = [...list].reverse().find((x) => x.from === msg.from && !x.mine && x.parts && x.parts.n === +pm[2] && x.parts.got === +pm[1] - 1 && msg.time - x.time < 600e3);
+      if (prev) {
+        prev.text += " " + pm[3]; prev.parts.got++; prev.ids = [...(prev.ids || []), msg.id];
+        saveMessages(this); this.renderSoon();
+        return;
+      }
+    }
+    if (pm && pm[1] === "1" && +pm[2] > 1) { msg.text = pm[3]; msg.parts = { n: +pm[2], got: 1 }; }
     list.push(msg);
     if (list.length > MAX_MSGS) list.splice(0, list.length - MAX_MSGS);
     // Cuenta como no leído si no lo estás viendo: otra conversación, otra pestaña, otra radio
@@ -1627,6 +1644,9 @@ class Panel {
         head.innerHTML = `<b class="nlink" data-num="${m.from}">${esc(sn)}</b>${ln !== sn ? ` <span class="lname">${esc(ln)}</span>` : ""} · ${hhmm(m.time)}${hp}${sq}`;
       } else head.innerHTML = app.mode === "easy" ? esc("Yo · " + hhmm(m.time) + easyMark)
         : esc(m.imp ? "📥 " : "") + (m.mine ? "Yo" : `<b class="nlink" data-num="${m.from}">${esc(this.nodeName(m.from))}</b>`) + esc(" · " + hhmm(m.time) + mark) + rxTxt;
+      if (m.parts) head.insertAdjacentHTML("beforeend", m.parts.got < m.parts.n
+        ? ` · <span class="partsTag wait" title="Mensaje largo en trozos: faltan ${m.parts.n - m.parts.got}">✂️ ${m.parts.got}/${m.parts.n}…</span>`
+        : ` · <span class="partsTag" title="Mensaje largo que llegó en ${m.parts.n} trozos, unidos aquí">✂️ ${m.parts.n}</span>`);
       div.dataset.id = m.id || "";
       let qd = null;
       if (m.replyTo) {
@@ -2098,6 +2118,21 @@ class Panel {
     ov?.remove?.();
     this.mapBack = from !== "map" ? from : this.mapBack;
     this._openingMap = true; this.setTab("map"); this._openingMap = false;
+  }
+  // Filtro del mapa (LS mesh.mapFilter): todos, solo favoritos o solo al alcance. Mi radio y el nodo enfocado salen siempre.
+  mapKeep(n) {
+    const f = localStorage.getItem("mesh.mapFilter") || "all";
+    if (f === "all" || n.num === this.state.myNum || n.num === this.mapFocus) return true;
+    const R = this.mapRoute;
+    if (R && (R.to === n.num || R.go?.includes(n.num) || R.back?.includes(n.num))) return true;
+    return !!NODE_CHIPS[f]?.f(n, this);
+  }
+  cycleMapFilter() {
+    const order = ["all", "fav", "ok"], cur = localStorage.getItem("mesh.mapFilter") || "all";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    localStorage.setItem("mesh.mapFilter", next);
+    this.toast({ all: "🗺️ Mapa: todos los nodos", fav: "🗺️ Mapa: solo favoritos", ok: "🗺️ Mapa: solo los que están al alcance" }[next]);
+    Adv.renderMap(this);
   }
   closeMap() {
     const back = this.mapBack || "chat";

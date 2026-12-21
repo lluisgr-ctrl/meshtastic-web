@@ -250,6 +250,8 @@
   .nearLbl { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--mut); flex-wrap:wrap; }
   .nsBtns .mapbtn.nopos, .nsMapTop.nopos { opacity:.55; }
   .nsMapTop { font-size:18px; padding:4px 8px; margin-right:6px; }
+  .partsTag { font-size:11px; color:var(--mut); }
+  .partsTag.wait { color:#e0a030; }
   .enopos { font-size:12px; opacity:.5; margin-left:4px; }
   .nearLbl select { padding:2px 6px; }
   .mentPop { position:absolute; left:8px; bottom:100%; margin-bottom:4px; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:3px; display:flex; flex-direction:column; min-width:200px; max-width:90%; box-shadow:0 4px 14px #0006; }
@@ -418,7 +420,7 @@
   .wptPin { font-size:22px; line-height:1; text-align:center; filter:drop-shadow(0 1px 2px #000a); position:relative; }
   .wptPin span { position:absolute; left:50%; top:100%; transform:translateX(-50%); font:600 10px system-ui; color:#fff; background:#000a; border-radius:4px; padding:0 3px; white-space:nowrap; }
   #map.picking, #map.picking .leaflet-interactive { cursor:crosshair; }
-  .btnTrail.on { border-color:var(--acc); }
+  .btnTrail.on, .btnMapFilt.on, .btnMeasure.on { border-color:var(--acc); }
   .offOv { z-index:3000; }
   .offBar progress { flex:1; min-width:60px; } .offList { margin:4px 0 8px; padding-left:18px; font-size:13px; } .offOv h4 { margin:10px 0 2px; }
   .btnWpt.on { background:var(--acc); color:#06140c; }
@@ -427,7 +429,9 @@
   .wptIcons button.on { border-color:var(--acc); background:var(--btn); }
   .bwOverlay.wptOv { z-index:3000; }
   .wptOv label { display:flex; flex-direction:column; gap:2px; font-size:13px; margin-bottom:6px; }
-  .covBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 10px; font-size:13px; border-bottom:1px solid var(--line); background:var(--card2); }
+  .covBar, .measBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 10px; font-size:13px; border-bottom:1px solid var(--line); background:var(--card2); }
+  .measTip { background:#f59e0bdd; color:#111; border:0; font-weight:700; font-size:12px; padding:1px 5px; box-shadow:none; }
+  .measTip::before { display:none; }
   .covBar .covOk { color:#22c55e; font-weight:700; } .covBar .covBad { color:#ef4444; font-weight:700; }
   .covBar select { padding:2px 4px; font-size:12px; }
   .meDot { width:16px; height:16px; border-radius:50%; background:#3b82f6; border:3px solid #fff; box-shadow:0 0 0 4px #3b82f655; }
@@ -708,7 +712,7 @@
     </section>
 
     <section class="view" data-view="map" hidden>
-      <div class="mapbar"><button class="btnMapClose small" title="Cerrar el mapa y volver a donde estabas">✕<span class="lbl"> Cerrar</span></button><span id="mapInfo"></span><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small" title="Centrar el mapa en las radios">◎<span class="lbl"> Centrar</span></button></div>
+      <div class="mapbar"><button class="btnMapClose small" title="Cerrar el mapa y volver a donde estabas">✕<span class="lbl"> Cerrar</span></button><span id="mapInfo"></span><button class="btnMapFilt small" title="Qué nodos se ven: todos, solo favoritos o solo los que están al alcance (toca para cambiar)">👥<span class="lbl"> Todos</span></button><button class="btnRouteOff small" hidden title="Quitar del mapa la ruta del traceroute">✕ Ruta</button><button class="btnTrail small" title="Mostrar u ocultar el recorrido de los nodos que se mueven (últimas 48 h)">〰<span class="lbl"> Rastros</span></button><button class="btnMeasure small" title="Medir: toca puntos en el mapa y te da la distancia y el rumbo">📏<span class="lbl"> Medir</span></button><button class="btnWpt small" title="Marcar un punto en el mapa y enviarlo al canal">📌<span class="lbl"> Punto</span></button><button class="btnMe small" title="Mostrar dónde estás (GPS del móvil o del ordenador)">📍<span class="lbl"> Yo</span></button><button class="btnOff small" title="Guardar el mapa de esta zona para verlo sin cobertura">💾<span class="lbl"> Sin datos</span></button><button class="btnFit small" title="Centrar el mapa en las radios">◎<span class="lbl"> Centrar</span></button></div>
       <div id="map" class="map"></div>
     </section>
 
