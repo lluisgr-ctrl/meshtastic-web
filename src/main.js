@@ -566,6 +566,12 @@ class Panel {
     s.probes = new Map();
     ev.onMeshPacket.subscribe((p) => {
       const dec = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;
+      // 🔘 Botón de aviso (módulo Detection Sensor): llega por su propio puerto, no como texto, y las radios
+      // solo pitan. Aquí se guarda en el chat del canal como un mensaje más (los «… state: N» periódicos no).
+      if (dec?.portnum === Protobuf.Portnums.PortNum.DETECTION_SENSOR_APP && p.from !== s.myNum) {
+        const txt = new TextDecoder().decode(dec.payload);
+        if (/detected/i.test(txt)) this.onMessage({ id: p.id, from: p.from, to: p.to, channel: p.channel, data: "🔘 Aviso: " + txt, rxTime: p.rxTime ? new Date(p.rxTime * 1000) : undefined });
+      }
       if (dec?.portnum === 5 && dec.requestId) {
         try { const r = fromBinary(Protobuf.Mesh.RoutingSchema, dec.payload); const e = r.variant?.case === "errorReason" ? Protobuf.Mesh.Routing_Error[r.variant.value] : r.variant?.case; this.addLog(`Confirmación de ${p.from === s.myNum ? "mi radio" : this.nodeName(p.from)} para el paquete ${dec.requestId}: ${e === "NONE" ? "OK" : e}`); } catch {}
         this.onMsgRouting(p, dec);
