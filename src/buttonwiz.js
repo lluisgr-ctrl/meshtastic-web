@@ -8,18 +8,18 @@ const TRIG = P.ModuleConfig.ModuleConfig_DetectionSensorConfig_TriggerType;
 
 // Pines por placa. pin = número que usa el firmware. wire = color del cable Grove.
 export const BOARDS = [
-  { id: "tdeck44", hw: [50], name: "T-Deck · puerto Grove de GPS, cable amarillo (GPIO 44)", pin: 44, wire: "amarillo", gpsOff: true,
+  { id: "tdeck44", hw: [50], name: "T-Deck · puerto Grove de GPS, cable amarillo (GPIO 44)", pin: 44, wire: "amarillo", gpsOff: true, plusRisk: true,
     port: "el conector Grove del lateral marcado para GPS (el de 4 pines)",
-    note: "Solo T-Deck normal. En la T-Deck Plus ese conector ya lleva el GPS dentro y no se puede usar. Se apaga el GPS de la radio para que no use ese puerto." },
-  { id: "tdeck43", hw: [50], name: "T-Deck · puerto Grove de GPS, cable blanco (GPIO 43)", pin: 43, wire: "blanco", gpsOff: true,
+    note: "⚠️ Solo T-Deck normal, SIN GPS. En la T-Deck Plus ese puerto va al GPS interno, que manda datos sin parar aunque lo apagues en ajustes: el botón se dispara solo cada pocos segundos. En la Plus no hay pin libre para el botón." },
+  { id: "tdeck43", hw: [50], name: "T-Deck · puerto Grove de GPS, cable blanco (GPIO 43)", pin: 43, wire: "blanco", gpsOff: true, plusRisk: true,
     port: "el conector Grove del lateral marcado para GPS (el de 4 pines)",
-    note: "Alternativa al amarillo. Al arrancar la radio este pin emite datos un instante; es inofensivo para un pulsador." },
+    note: "⚠️ Solo T-Deck normal, SIN GPS (en la Plus va al GPS interno y se dispara solo). Alternativa al amarillo." },
   { id: "wio17", hw: [99, 100], name: "Wio Tracker L1 · puerto Grove, cable blanco (pin 17)", pin: 17, wire: "blanco",
     port: "el conector Grove de la placa (4 pines, el que no es la antena ni el USB)",
-    note: "El puerto Grove de la Wio L1 es I2C. Si tienes un sensor enchufado ahí, no lo uses para el botón." },
+    note: "⚠️ El puerto Grove de la Wio L1 es un bus I2C que la radio también usa: puede dar avisos falsos que se repiten solos. Si pasa, desactiva el botón. Si tienes un sensor enchufado ahí, no lo uses para el botón." },
   { id: "wio18", hw: [99, 100], name: "Wio Tracker L1 · puerto Grove, cable amarillo (pin 18)", pin: 18, wire: "amarillo",
     port: "el conector Grove de la placa (4 pines)",
-    note: "Alternativa por si con el blanco no funciona (la documentación de Seeed no deja claro cuál es cuál)." },
+    note: "⚠️ También es del bus I2C: puede dar avisos falsos. Alternativa por si con el blanco no funciona (la documentación de Seeed no deja claro cuál es cuál)." },
   { id: "other", hw: [], name: "Otra placa: escribir el número de pin", pin: null, wire: "", port: "el pin que elijas", note: "Busca en el esquema de tu placa un pin libre. Nunca uses pines de la radio LoRa, la pantalla o el GPS." },
 ];
 
@@ -61,12 +61,15 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 //         primaryDefault: bool, save: async (cfg, gpsOff) => void, reread: async () => DetectionSensorConfig|null, who: texto }
 export function renderButtonWizard(root, opts) {
   const cur = opts.cur;
+  // Ya no se propone la T-Deck sola: con la misma placa (hw 50) la Plus lleva el GPS en ese puerto y el GPS
+  // mueve el pin sin parar, lo que manda el aviso una y otra vez. Hay que elegirla y confirmarlo a mano.
   const guess = BOARDS.find((b) => cur?.monitorPin && b.pin === cur.monitorPin && (!b.hw.length || b.hw.includes(opts.hw)))
-    || BOARDS.find((b) => b.hw.includes(opts.hw)) || BOARDS[BOARDS.length - 1];
+    || BOARDS.find((b) => b.hw.includes(opts.hw) && !b.plusRisk) || BOARDS[BOARDS.length - 1];
   root.innerHTML = `
   <h3>🔘 Botón de aviso ${opts.who ? `<small class="mut">en ${esc(opts.who)}</small>` : ""}</h3>
   <p class="mut">Conecta un pulsador a la radio y, al apretarlo, enviará un mensaje al canal principal${opts.primary ? ` <b>#${esc(opts.primary)}</b>` : ""}. Usa el módulo <i>Detection Sensor</i> del firmware.</p>
-  ${cur?.enabled ? `<p class="okbox">✅ Ahora mismo está activado: pin ${cur.monitorPin}, mensaje «${esc(cur.name || "")} detected».</p>` : ""}
+  ${cur?.enabled ? `<p class="okbox">✅ Ahora mismo está activado: pin ${cur.monitorPin}, mensaje «${esc(cur.name || "")} detected».</p>
+  <p class="btns"><button type="button" class="danger bwOff">⛔ Desactivar el botón ya</button> <span class="mut">Si manda el aviso una y otra vez sin que nadie apriete.</span></p>` : ""}
   ${opts.primaryDefault ? `<p class="warn">⚠️ Tu canal principal es el público por defecto: el firmware NO envía avisos por él. Usa un canal principal propio (con su clave).</p>` : ""}
   ${opts.channels?.length ? `<p class="btns"><span class="mut">¿Quieres que vaya a otro canal?</span> <select class="bwCh">${opts.channels.map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join("")}</select> <button type="button" class="small bwMk">⭐ Hacer principal</button></p>` : ""}
   <form class="pform bwiz">
@@ -78,6 +81,7 @@ export function renderButtonWizard(root, opts) {
     <p class="mut">Se envía así: <b class="bwPrev"></b> <small>(el firmware añade «detected» en inglés)</small></p>
     <label class="frow"><span>No repetir antes de (s)</span><input class="bwMin" type="number" min="0" value="${cur?.minimumBroadcastSecs || 30}"></label>
     <label class="frow check"><span>Hacer sonar las radios que lo reciban (🔔 timbre)</span><input class="bwBell" type="checkbox" ${cur ? (cur.sendBell ? "checked" : "") : "checked"}></label>
+    <label class="frow check bwPlusRow"><span>Confirmo que mi T-Deck <b>no es Plus</b> (no tiene GPS dentro)</span><input class="bwNoPlus" type="checkbox"></label>
     <label class="frow check"><span>Activado</span><input class="bwOn" type="checkbox" ${!cur || cur.enabled || !cur.monitorPin ? "checked" : ""}></label>
   </form>
   <details class="bwGuide" open><summary><b>🛒 Qué comprar y cómo conectarlo</b></summary><div class="bwGuideBody"></div></details>
@@ -88,6 +92,7 @@ export function renderButtonWizard(root, opts) {
   const upd = () => {
     const b = board();
     $(".bwPinRow").style.display = b.pin != null ? "none" : "";
+    $(".bwPlusRow").style.display = b.plusRisk ? "" : "none";
     if (b.pin != null) $(".bwPin").value = b.pin;
     $(".bwNote").textContent = b.note;
     $(".bwPrev").textContent = `${$(".bwName").value.trim() || "SOS"} detected${$(".bwBell").checked ? " 🔔" : ""}`;
@@ -113,10 +118,26 @@ export function renderButtonWizard(root, opts) {
       ? `✅ La radio tiene guardado: pin <b>${c.monitorPin}</b>, mensaje «${esc(c.name)} detected»${c.sendBell ? " con 🔔" : ""}, mínimo ${c.minimumBroadcastSecs || 0} s entre avisos.`
       : "⚪ El botón de aviso está desactivado en la radio.";
   };
+  const off = $(".bwOff");
+  if (off) off.onclick = async () => {
+    if (!confirm("¿Desactivar el botón de aviso en esta radio?\n\nDejará de enviar avisos. La radio se reiniciará.")) return;
+    off.disabled = true; off.textContent = "Desactivando…";
+    try {
+      const cfg = clone(P.ModuleConfig.ModuleConfig_DetectionSensorConfigSchema, cur);
+      Object.assign(cfg, { enabled: false, stateBroadcastSecs: 0 });
+      await opts.save(cfg, false);
+      $(".bwResult").textContent = "Desactivado. Comprobando…";
+      let got = null;
+      for (let i = 0; i < 4 && !got; i++) { await new Promise((r) => setTimeout(r, i ? 6000 : 2000)); try { got = await opts.reread(); } catch {} }
+      show(got); off.textContent = got && !got.enabled ? "✅ Desactivado" : "⛔ Desactivar el botón ya";
+    } catch (e) { $(".bwResult").textContent = "⚠️ No se pudo desactivar: " + (e?.message || e); off.textContent = "⛔ Desactivar el botón ya"; }
+    finally { off.disabled = false; }
+  };
   $(".bwTest").onclick = async () => { $(".bwResult").textContent = "Leyendo…"; try { show(await opts.reread()); } catch (e) { $(".bwResult").textContent = "⚠️ " + (e?.message || e); } };
   $(".bwSave").onclick = async () => {
     const b = board(), pin = Number($(".bwPin").value);
     if (!pin && pin !== 0) return alert("Falta el número de pin");
+    if (b.plusRisk && $(".bwOn").checked && !$(".bwNoPlus").checked) return alert("En la T-Deck Plus no se puede: ese puerto va al GPS interno y el aviso se enviaría solo una y otra vez.\n\nSi tu T-Deck es la normal (sin GPS), marca la casilla de confirmación.");
     const cfg = clone(P.ModuleConfig.ModuleConfig_DetectionSensorConfigSchema, cur || create(P.ModuleConfig.ModuleConfig_DetectionSensorConfigSchema));
     Object.assign(cfg, {
       enabled: $(".bwOn").checked, monitorPin: pin, name: ($(".bwName").value.trim() || "SOS").slice(0, 20),

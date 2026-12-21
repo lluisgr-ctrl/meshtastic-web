@@ -583,7 +583,19 @@ class Panel {
       // solo pitan. Aquí se guarda en el chat del canal como un mensaje más (los «… state: N» periódicos no).
       if (dec?.portnum === Protobuf.Portnums.PortNum.DETECTION_SENSOR_APP && p.from !== s.myNum) {
         const txt = new TextDecoder().decode(dec.payload);
-        if (/detected/i.test(txt)) this.onMessage({ id: p.id, from: p.from, to: p.to, channel: p.channel, data: "🔘 Aviso: " + txt, rxTime: p.rxTime ? new Date(p.rxTime * 1000) : undefined });
+        if (/detected/i.test(txt)) {
+          // Si la misma radio repite el aviso una y otra vez (pin mal elegido, cable suelto), solo se
+          // guarda el primero; los demás se cuentan y se avisa una vez de que puede ser un falso aviso.
+          const rep = (s.detRep ||= new Map()), k = p.from + "|" + txt, now = Date.now(), r = rep.get(k);
+          if (r && now - r.t < 10 * 60e3) {
+            r.t = now; r.n++;
+            if (r.n === 3) this.toast(`🔘 ${this.nodeName(p.from)} repite su aviso sin parar: puede ser un falso aviso. Hay que desactivar el botón en esa radio.`);
+            this.addLog(`Aviso repetido de ${this.nodeName(p.from)} (${r.n} veces), no se añade al chat`);
+          } else {
+            rep.set(k, { t: now, n: 1 });
+            this.onMessage({ id: p.id, from: p.from, to: p.to, channel: p.channel, data: "🔘 Aviso: " + txt, rxTime: p.rxTime ? new Date(p.rxTime * 1000) : undefined });
+          }
+        }
       }
       if (dec?.portnum === 5 && dec.requestId) {
         try { const r = fromBinary(Protobuf.Mesh.RoutingSchema, dec.payload); const e = r.variant?.case === "errorReason" ? Protobuf.Mesh.Routing_Error[r.variant.value] : r.variant?.case; this.addLog(`Confirmación de ${p.from === s.myNum ? "mi radio" : this.nodeName(p.from)} para el paquete ${dec.requestId}: ${e === "NONE" ? "OK" : e}`); } catch {}
