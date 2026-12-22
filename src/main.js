@@ -116,7 +116,7 @@ class Panel {
       document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
     }
     this.q(".nfBtn").onclick = () => this.q(".nodebar").classList.toggle("nfOpen");
-    window.addEventListener("popstate", () => { if (!this.chatList) { this.chatList = true; this.applyChatMode(); } });
+    window.addEventListener("popstate", () => { if (document.querySelector(".nodeSheet") || this._sheetPop) return; if (!this.chatList) { this.chatList = true; this.applyChatMode(); } });
     this.q(".messages").addEventListener("click", (e) => { const r = e.target.closest(".relay[data-from]"); if (r) { nodePreview(null); return this.routePop(r); } const t = e.target.closest(".nlink"); if (t) { nodePreview(null); this.showNode(Number(t.dataset.num)); } });
     if (matchMedia("(hover: hover)").matches) {
       const box = this.q(".messages");
@@ -864,11 +864,19 @@ class Panel {
     // Sin dato de batería: se pide sola al abrir la ficha (como mucho una vez cada 10 min por nodo).
     const n = this.state.nodes.get(num);
     if (n && !n.battery && !n.batq?.pending && !(n.batq?.t && Date.now() - n.batq.t < 600e3) && this.ready()) this.probe(n, "bat");
-    const close = () => { ov.remove(); this.sheetNum = null; document.removeEventListener("keydown", onKey); };
+    // Atrás de Android / del navegador cierra la ficha (se mete un paso en el historial al abrirla).
+    const onPop = () => { if (ov.isConnected) { this._sheetPop = true; setTimeout(() => (this._sheetPop = false), 0); close(true); } };
+    const close = (fromPop) => {
+      if (!ov.isConnected) return;
+      ov.remove(); this.sheetNum = null; document.removeEventListener("keydown", onKey); window.removeEventListener("popstate", onPop);
+      if (!fromPop && history.state?.sheet) { this._sheetPop = true; history.back(); setTimeout(() => (this._sheetPop = false), 400); }
+    };
     const onKey = (e) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
+    if (!history.state?.sheet) history.pushState({ ...(history.state || {}), sheet: 1 }, "");
+    window.addEventListener("popstate", onPop);
     ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest(".nsClose")) close(); });
-    ov.close = close;
+    ov.close = () => close();
     this.drawSheet();
     // Si ya hay permiso de ubicación, se pide la posición del móvil para dar distancia y rumbo desde ti (sin preguntar).
     navigator.permissions?.query({ name: "geolocation" }).then((st) => {
@@ -904,7 +912,11 @@ class Panel {
       </table>
       <div class="nsBtns"></div><div class="nsRes">${resHtml(n)}</div>`;
     const bt = box.querySelector(".nsBtns");
-    const add = (label, title, fn, cls) => { const b = document.createElement("button"); b.className = "small" + (cls ? " " + cls : ""); b.textContent = label; b.title = title; b.onclick = fn; bt.append(b); };
+    const add = (label, title, fn, cls) => {
+      const b = document.createElement("button"); b.className = "small" + (cls ? " " + cls : "");
+      const [ic, ...rest] = label.split(" ");
+      b.innerHTML = `<span class="bi">${ic}</span><span class="bl">${esc(rest.join(" "))}</span>`; b.title = title; b.onclick = fn; bt.append(b);
+    };
     add("💬 Mensaje", "Enviarle un mensaje privado", () => { ov.close(); this.openConv("dm:" + n.num); }, "msgbtn");
     add("🗺️ Mapa", n.lat ? "Ver este nodo en el mapa" : "Aún no sé dónde está: le pido la posición", () => {
       if (!n.lat) { this.toast("Aún no tiene posición: se la pido"); return this.probe(n, "pos"); }
@@ -912,13 +924,13 @@ class Panel {
     }, "mapbtn" + (n.lat ? "" : " nopos"));
     add("📶 Probar", "Comprobar si responde y cuánto tarda", () => this.probe(n, "ping"));
     add("🧭 Traceroute", "Ver por qué radios pasa la señal", () => this.probe(n, "trace"));
-    add("📍 Pedir posición", "Pedirle su posición", () => this.probe(n, "pos"));
+    add("📍 Posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("⚡ Órdenes", "Órdenes rápidas para un nodo base con MeshTerminal (/estado, /bat, /nodos…)", () => { ov.close(); openBaseCmds(this, n.num); });
-    add("📶 Prueba de cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
-    if (n.trace?.ok && n.trace.goN) add("🧭 Ruta en el mapa", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
+    add("🚶 Cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
+    if (n.trace?.ok && n.trace.goN) add("🗺️ Ruta", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
-      add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"));
+      add("🗑️ Olvidar", "Quitar este nodo de la lista de la radio", () => confirm(`¿Quitar ${this.nodeName(n.num)} de la lista de la radio?`) && this.devCall(async () => { await s.device.removeNodeByNum(n.num); s.nodes.delete(n.num); ov.close(); this.renderSoon(); }, "Nodo eliminado"), "danger");
     }
     box.querySelector(".nsBat").onclick = () => this.probe(n, "bat");
     box.querySelector(".nsMapTop").onclick = () => bt.querySelector(".mapbtn").click();
