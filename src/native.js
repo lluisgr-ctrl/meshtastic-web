@@ -123,6 +123,7 @@ export async function nativePick() {
 // Android Auto: avisos de mensaje con formato de mensajería (el coche los lee y deja responder dictando).
 const CarMsg = registerPlugin("CarMsg");
 export function carNotify(o) { if (isNative) CarMsg.notify(o).catch(() => {}); }
+export function carSetConvs(d) { if (isNative) CarMsg.setConversations(d).catch(() => {}); }
 export function carClear(key) { if (isNative) CarMsg.clear({ key }).catch(() => {}); }
 // cb({ type: "reply"|"read", key, text }) para respuestas dictadas / «marcar como leído».
 export function onCar(cb) {
