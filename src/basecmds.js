@@ -3,7 +3,7 @@
 // /test lo acepta de cualquiera; el resto solo si tu radio es favorita en el nodo base.
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const CMDS = [
+export const CMDS = [
   ["Estado", [
     ["/test", "🧪", "Prueba", "Contesta si te oye (funciona aunque no seas favorito)"],
     ["/estado", "📋", "Estado", "Resumen: batería, tiempo encendido, nodos…"],

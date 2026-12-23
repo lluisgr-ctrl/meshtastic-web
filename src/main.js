@@ -11,7 +11,7 @@ import * as Wp from "./waypoints.js";
 import * as Cov from "./coverage.js";
 import * as Off from "./offlinemap.js";
 import { toggleMeasure } from "./measure.js";
-import { openBaseCmds } from "./basecmds.js";
+import { openBaseCmds, CMDS as BASE_CMDS } from "./basecmds.js";
 import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
@@ -2678,7 +2678,9 @@ function carSync() {
     // Cabecera del coche: batería de tu radio y nodos al alcance. Frases rápidas para mandar con un toque.
     const mine = s.nodes.get(s.myNum), bat = mine?.battery, near = [...s.nodes.values()].filter((n) => n.num !== s.myNum && reach(n).cls === "ok").length;
     const status = [bat ? (bat > 100 ? "🔌" : "🔋" + bat + " %") : "", near + " al alcance"].filter(Boolean).join(" · ");
-    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), status, quick: quickPhrases().slice(0, 12), convs });
+    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), status, quick: quickPhrases().slice(0, 12), convs,
+      // Órdenes de nodo base que se mandan con un toque (sin las que piden nombre o cambian ajustes).
+      cmds: BASE_CMDS.flatMap(([, l]) => l).filter((x) => !x[4]).map(([c, ico, lbl, tip]) => ({ c, d: ico + " " + lbl + " · " + tip })) });
   }, 1500);
 }
 
