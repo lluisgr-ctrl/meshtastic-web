@@ -88,7 +88,7 @@ public class CarMsgPlugin extends Plugin {
                 org.json.JSONArray ms = c.optJSONArray("msgs");
                 if (ms == null) c.put("msgs", ms = new org.json.JSONArray());
                 org.json.JSONObject m = new org.json.JSONObject();
-                m.put("text", text); m.put("mine", true); m.put("read", true); m.put("time", System.currentTimeMillis());
+                m.put("text", text + " (enviando…)"); m.put("mine", true); m.put("read", true); m.put("time", System.currentTimeMillis());
                 ms.put(m);
             }
         } catch (Exception e) { /* nada */ }
