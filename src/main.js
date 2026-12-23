@@ -2654,7 +2654,11 @@ function carSync() {
     const p = app.panels.find((x) => x.state.myNum && x.ready()) || app.panels.find((x) => x.state.myNum);
     if (!p) return carSetConvs({ me: "Tú", online: false, convs: [] });
     const s = p.state, last = (k) => s.convs[k]?.[s.convs[k].length - 1]?.time || 0;
-    const convs = Object.keys(s.convs).filter((k) => s.convs[k]?.length).sort((a, b) => last(b) - last(a)).slice(0, 8).map((k) => {
+    // Primero los chats con mensajes nuevos, luego los más recientes; después, favoritos sin chat (para escribirles). Máx. 10.
+    const keys = Object.keys(s.convs).filter((k) => s.convs[k]?.length).sort((a, b) => (!!s.unread[b] - !!s.unread[a]) || last(b) - last(a)).slice(0, 7);
+    const favs = [...s.nodes.values()].filter((n) => n.fav && n.num !== s.myNum && !keys.includes("dm:" + n.num))
+      .sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 10 - keys.length);
+    const convs = keys.map((k) => {
       const [t, v] = k.split(":"), ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const list = s.convs[k].slice(-5), un = s.unread[k] || 0;
       return {
@@ -2663,6 +2667,9 @@ function carSync() {
         msgs: list.map((m, i) => ({ sender: m.mine ? "" : p.nodeName(m.from), mine: !!m.mine, text: String(m.text || "").replace(/\u0007/g, "").slice(0, 300), time: +new Date(m.time || m.rxTime || Date.now()), read: m.mine || i < list.length - un })),
       };
     });
+    for (const n of favs) convs.push({ key: s.myNum + "|dm:" + n.num, group: false, title: "⭐ " + p.nodeName(n.num),
+      msgs: [{ sender: p.nodeName(n.num), mine: false, read: true, time: n.lastHeard || Date.now(),
+        text: "Favorito sin mensajes" + (n.lastHeard ? ", oído " + ago(n.lastHeard) : "") + ". Responde para escribirle." }] });
     carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), convs });
   }, 1500);
 }
