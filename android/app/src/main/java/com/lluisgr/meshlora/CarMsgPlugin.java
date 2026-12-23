@@ -33,6 +33,8 @@ public class CarMsgPlugin extends Plugin {
     // Por conversación: últimos mensajes { remitente (null = tú), texto, hora }.
     static final Map<String, List<Object[]>> hist = new HashMap<>();
     static final Map<String, String[]> info = new HashMap<>(); // key -> { título, grupo "1"/"0", mi nombre }
+    // Lo que se ve en la pantalla del coche: { me, online, convs: [{ key, title, group, msgs: [{ sender, text, time, read, mine }] }] }
+    static volatile org.json.JSONObject convData;
 
     @Override
     public void load() {
@@ -66,6 +68,30 @@ public class CarMsgPlugin extends Plugin {
         hist.remove(key);
         NotificationManagerCompat.from(getContext()).cancel(key.hashCode());
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setConversations(PluginCall call) {
+        convData = call.getData();
+        CarChatsScreen.refresh();
+        call.resolve();
+    }
+
+    // Tras responder desde el coche, la respuesta se ve ya en la lista (antes de que la web la confirme).
+    static void addOwnToData(String key, String text) {
+        try {
+            org.json.JSONObject d = convData;
+            org.json.JSONArray cs = d == null ? null : d.optJSONArray("convs");
+            for (int i = 0; cs != null && i < cs.length(); i++) {
+                org.json.JSONObject c = cs.getJSONObject(i);
+                if (!key.equals(c.optString("key"))) continue;
+                org.json.JSONArray ms = c.optJSONArray("msgs");
+                if (ms == null) c.put("msgs", ms = new org.json.JSONArray());
+                org.json.JSONObject m = new org.json.JSONObject();
+                m.put("text", text); m.put("mine", true); m.put("read", true); m.put("time", System.currentTimeMillis());
+                ms.put(m);
+            }
+        } catch (Exception e) { /* nada */ }
     }
 
     // Respuestas/lecturas hechas con la web aún sin cargar: la web las recoge al arrancar.

@@ -1,4 +1,4 @@
-import { isNative, keepAlive, nativePick, carNotify, carClear, onCar } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
+import { isNative, keepAlive, nativePick, carNotify, carClear, onCar, carSetConvs } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -1448,6 +1448,7 @@ class Panel {
   }
 
   renderAll() {
+    if (isNative) carSync();
     const s = this.state;
     this.applyClock();
     const st = this.q(".status");
@@ -2644,6 +2645,28 @@ function quickPhrases() { try { const l = JSON.parse(localStorage.getItem("mesh.
 function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
 
 // ---------- Gestión de paneles y modo ----------
+// Pantalla del coche (Android Auto): últimas conversaciones de la radio conectada, como mucho cada 1,5 s.
+var carT = 0;
+function carSync() {
+  if (carT) return;
+  carT = setTimeout(() => {
+    carT = 0;
+    const p = app.panels.find((x) => x.state.myNum && x.ready()) || app.panels.find((x) => x.state.myNum);
+    if (!p) return carSetConvs({ me: "Tú", online: false, convs: [] });
+    const s = p.state, last = (k) => s.convs[k]?.[s.convs[k].length - 1]?.time || 0;
+    const convs = Object.keys(s.convs).filter((k) => s.convs[k]?.length).sort((a, b) => last(b) - last(a)).slice(0, 8).map((k) => {
+      const [t, v] = k.split(":"), ch = t === "ch" ? s.channels.get(Number(v)) : null;
+      const list = s.convs[k].slice(-5), un = s.unread[k] || 0;
+      return {
+        key: s.myNum + "|" + k, group: t === "ch",
+        title: t === "ch" ? "#" + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v)) : p.nodeName(Number(v)),
+        msgs: list.map((m, i) => ({ sender: m.mine ? "" : p.nodeName(m.from), mine: !!m.mine, text: String(m.text || "").replace(/\u0007/g, "").slice(0, 300), time: +new Date(m.time || m.rxTime || Date.now()), read: m.mine || i < list.length - un })),
+      };
+    });
+    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), convs });
+  }, 1500);
+}
+
 // Android Auto / avisos de la APK: «Responder» y «Marcar como leído» llegan aquí (clave «miRadio|conversación»).
 onCar(function car(e, tries = 0) {
   const i = (e?.key || "").indexOf("|"); if (i < 0) return;
