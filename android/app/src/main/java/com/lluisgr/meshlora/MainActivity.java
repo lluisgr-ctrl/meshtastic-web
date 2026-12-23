@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(KeepAlivePlugin.class);
+        registerPlugin(CarMsgPlugin.class);
         super.onCreate(savedInstanceState);
         // Android 15+ obliga a dibujar de borde a borde: la web quedaba debajo de la barra de estado
         // (arriba) y de la de navegación (abajo). Se deja el borde a borde, pero el contenido se separa
