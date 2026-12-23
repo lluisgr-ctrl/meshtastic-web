@@ -1431,6 +1431,7 @@ class Panel {
 
   // ---------- Render ----------
   renderSoon() {
+    if (isNative) carSync(); // también con la pantalla apagada (requestAnimationFrame no corre en segundo plano)
     if (this.renderPending) return;
     this.renderPending = true;
     requestAnimationFrame(() => { this.renderPending = false; this.renderAll(); });
@@ -2645,6 +2646,10 @@ function quickPhrases() { try { const l = JSON.parse(localStorage.getItem("mesh.
 function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
 
 // ---------- Gestión de paneles y modo ----------
+// En el coche, tras tus mensajes: si ha llegado o no (como las marcas del chat).
+function carStatus(m, dm) {
+  return ({ queued: " (🕓 en cola)", sending: " (enviando…)", ack: dm ? " (✓ recibido)" : " (✓ enviado)", relay: " (✓ salió a la malla)", sent: " (✓ enviado, nadie lo repitió)", error: " (✗ no ha llegado)" })[m.status] || "";
+}
 // Pantalla del coche (Android Auto): últimas conversaciones de la radio conectada, como mucho cada 1,5 s.
 var carT = 0;
 function carSync() {
@@ -2664,7 +2669,7 @@ function carSync() {
       return {
         key: s.myNum + "|" + k, group: t === "ch",
         title: t === "ch" ? "#" + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v)) : p.nodeName(Number(v)),
-        msgs: list.map((m, i) => ({ sender: m.mine ? "" : p.nodeName(m.from), mine: !!m.mine, text: String(m.text || "").replace(/\u0007/g, "").slice(0, 300), time: +new Date(m.time || m.rxTime || Date.now()), read: m.mine || i < list.length - un })),
+        msgs: list.map((m, i) => ({ sender: m.mine ? "" : p.nodeName(m.from), mine: !!m.mine, text: String(m.text || "").replace(/\u0007/g, "").slice(0, 300) + (m.mine ? carStatus(m, t === "dm") : ""), time: +new Date(m.time || m.rxTime || Date.now()), read: m.mine || i < list.length - un })),
       };
     });
     for (const n of favs) convs.push({ key: s.myNum + "|dm:" + n.num, group: false, title: "⭐ " + p.nodeName(n.num),
