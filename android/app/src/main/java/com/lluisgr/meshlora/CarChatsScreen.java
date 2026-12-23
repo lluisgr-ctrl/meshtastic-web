@@ -96,8 +96,12 @@ public class CarChatsScreen extends Screen {
         if (n == 0) list.setNoItemsMessage(data == null
             ? "Abre Mesh LoRa en el móvil y conecta la radio"
             : "Aún no hay mensajes");
-        Header header = new Header.Builder().setStartHeaderAction(Action.APP_ICON)
-            .setTitle(data != null && data.optBoolean("online", false) ? "Mesh LoRa · " + myName : "Mesh LoRa · sin radio").build();
+        String st = data == null ? "" : data.optString("status", "");
+        String title = data != null && data.optBoolean("online", false) ? myName + (st.isEmpty() ? "" : " · " + st) : "Mesh LoRa · sin radio";
+        Header header = new Header.Builder().setStartHeaderAction(Action.APP_ICON).setTitle(title)
+            .addEndHeaderAction(new Action.Builder().setTitle("Frases")
+                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build())
+            .build();
         return new ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build();
     }
 }

@@ -2675,13 +2675,16 @@ function carSync() {
     for (const n of favs) convs.push({ key: s.myNum + "|dm:" + n.num, group: false, title: "⭐ " + p.nodeName(n.num),
       msgs: [{ sender: p.nodeName(n.num), mine: false, read: true, time: n.lastHeard || Date.now(),
         text: "Favorito sin mensajes" + (n.lastHeard ? ", oído " + ago(n.lastHeard) : "") + ". Responde para escribirle." }] });
-    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), convs });
+    // Cabecera del coche: batería de tu radio y nodos al alcance. Frases rápidas para mandar con un toque.
+    const mine = s.nodes.get(s.myNum), bat = mine?.battery, near = [...s.nodes.values()].filter((n) => n.num !== s.myNum && reach(n).cls === "ok").length;
+    const status = [bat ? (bat > 100 ? "🔌" : "🔋" + bat + " %") : "", near + " al alcance"].filter(Boolean).join(" · ");
+    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), status, quick: quickPhrases().slice(0, 12), convs });
   }, 1500);
 }
 
 // Android Auto / avisos de la APK: «Responder» y «Marcar como leído» llegan aquí (clave «miRadio|conversación»).
 onCar(function car(e, tries = 0) {
-  const i = (e?.key || "").indexOf("|"); if (i < 0) return;
+  const i = (e?.key || "").indexOf("|"); if (i < 0 || e.key.endsWith("|aviso")) return;
   const num = e.key.slice(0, i), key = e.key.slice(i + 1);
   const p = app.panels.find((x) => String(x.state.myNum) === num);
   // Con la app recién abierta la radio aún no está: se reintenta durante un minuto.
@@ -2971,6 +2974,8 @@ function updateAppBadge() {
 }
 // Aviso del sistema con la app en segundo plano. En Android hay que hacerlo a través del service worker.
 async function notify(title, body) {
+  // En la APK (y en Android Auto, que los lee en voz alta): aviso con formato de mensaje en la conversación «Avisos».
+  if (isNative) return carNotify({ key: "0|aviso", conv: "Avisos", sender: "Mesh LoRa", text: title + ": " + body, group: false, me: "Tú" });
   if (window.Notification?.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
