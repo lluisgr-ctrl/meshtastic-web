@@ -119,3 +119,14 @@ export async function nativePick() {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new File([bytes], f.name || "archivo", { type: f.mimeType || "application/octet-stream" });
 }
+
+// Android Auto: avisos de mensaje con formato de mensajería (el coche los lee y deja responder dictando).
+const CarMsg = registerPlugin("CarMsg");
+export function carNotify(o) { if (isNative) CarMsg.notify(o).catch(() => {}); }
+export function carClear(key) { if (isNative) CarMsg.clear({ key }).catch(() => {}); }
+// cb({ type: "reply"|"read", key, text }) para respuestas dictadas / «marcar como leído».
+export function onCar(cb) {
+  if (!isNative) return;
+  CarMsg.addListener("car", cb).catch?.(() => {});
+  CarMsg.takePending().then((r) => (r?.events || []).forEach(cb)).catch(() => {});
+}

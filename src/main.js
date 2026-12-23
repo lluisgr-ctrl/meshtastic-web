@@ -1,4 +1,4 @@
-import { isNative, keepAlive, nativePick } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
+import { isNative, keepAlive, nativePick, carNotify, carClear, onCar } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -344,6 +344,25 @@ class Panel {
     if (n) this.newMark = { key, n, scroll: true };
     else if (this.newMark?.key !== key) this.newMark = null;
     delete this.state.unread[key];
+    if (isNative && this.state.myNum) carClear(this.state.myNum + "|" + key);
+  }
+
+  // Aviso de mensaje para la APK (y Android Auto): formato de mensajería con Responder y Marcar como leído.
+  carMsg(key, from, text) {
+    const s = this.state, [t, v] = key.split(":");
+    const ch = t === "ch" ? s.channels.get(Number(v)) : null;
+    carNotify({ key: s.myNum + "|" + key, conv: t === "ch" ? "#" + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v)) : this.nodeName(from),
+      sender: this.nodeName(from), text: String(text).replace(/\u0007/g, "").trim(), group: t === "ch", me: this.nodeName(s.myNum) });
+  }
+  // Respuesta dictada en el coche (o escrita en el aviso): se manda como un mensaje normal, o queda en cola sin conexión.
+  async sendFromCar(key, text) {
+    const s = this.state, parts = splitMsg(text);
+    if (!this.ready()) {
+      parts.forEach((t, i) => (s.convs[key] ||= []).push({ id: "q" + Date.now() + "_" + i, from: s.myNum, mine: true, text: t, time: Date.now(), status: "queued" }));
+      saveMessages(this); this.renderAll(); return;
+    }
+    for (let i = 0; i < parts.length; i++) { this.sendTextTo(key, parts[i]); if (i < parts.length - 1) await new Promise((r) => setTimeout(r, 2500)); }
+    this.readConv(key); updateAppBadge(); this.renderSoon();
   }
 
   // Conversaciones silenciadas (sin aviso del sistema ni número en el icono). Por radio.
@@ -757,12 +776,15 @@ class Panel {
     if (sos && !mine) {
       // Un SOS avisa siempre (aunque el chat esté silenciado) y hace vibrar.
       this.toast(`🆘 SOS de ${this.nodeName(p.from)}`); try { navigator.vibrate?.([400, 200, 400, 200, 800]); } catch {}
-      if (document.hidden) notify("🆘 SOS de " + this.nodeName(p.from), msg.text.replace(/\u0007/g, ""));
+      if (isNative && !seeing) this.carMsg(key, p.from, msg.text);
+      else if (document.hidden) notify("🆘 SOS de " + this.nodeName(p.from), msg.text.replace(/\u0007/g, ""));
     } else if (!mine && this.mentionsMe(msg.text)) {
       // Te mencionan con @: avisa aunque el chat esté silenciado.
       this.toast(`📣 ${this.nodeName(p.from)} te menciona`); try { navigator.vibrate?.([200, 100, 200]); } catch {}
-      if (document.hidden) notify("📣 " + this.nodeName(p.from) + " te menciona", msg.text);
-    } else if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
+      if (isNative && !seeing) this.carMsg(key, p.from, msg.text);
+      else if (document.hidden) notify("📣 " + this.nodeName(p.from) + " te menciona", msg.text);
+    } else if (!mine && isNative && !seeing && !this.isMuted(key)) this.carMsg(key, p.from, msg.text);
+    else if (!mine && document.hidden && !this.isMuted(key)) notify(this.nodeName(p.from), msg.text);
     saveMessages(this);
     this.renderSoon();
   }
@@ -2622,6 +2644,17 @@ function quickPhrases() { try { const l = JSON.parse(localStorage.getItem("mesh.
 function saveMessages(p) { if (p.state.myNum) try { localStorage.setItem(storeKey(p), JSON.stringify(p.state.convs)); } catch {} }
 
 // ---------- Gestión de paneles y modo ----------
+// Android Auto / avisos de la APK: «Responder» y «Marcar como leído» llegan aquí (clave «miRadio|conversación»).
+onCar(function car(e, tries = 0) {
+  const i = (e?.key || "").indexOf("|"); if (i < 0) return;
+  const num = e.key.slice(0, i), key = e.key.slice(i + 1);
+  const p = app.panels.find((x) => String(x.state.myNum) === num);
+  // Con la app recién abierta la radio aún no está: se reintenta durante un minuto.
+  if (!p) { if (tries < 30) setTimeout(() => car(e, tries + 1), 2000); return; }
+  if (e.type === "reply" && e.text) p.sendFromCar(key, e.text);
+  else if (e.type === "read") { p.readConv(key); updateAppBadge(); p.renderSoon(); }
+});
+
 function addPanel() {
   if (app.panels.length >= MAX_PANELS) return;
   const p = new Panel();
