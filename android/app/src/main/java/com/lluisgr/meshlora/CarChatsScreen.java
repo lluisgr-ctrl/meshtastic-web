@@ -61,7 +61,9 @@ public class CarChatsScreen extends Screen {
     @NonNull
     @Override
     public Template onGetTemplate() {
-        if (getCarContext().getCarAppApiLevel() < 7) return oldTemplate();
+        // Android Auto abre su vista de avisos (no la nuestra) si la app se declara de mensajería,
+        // así que la app va como categoría POI y usa siempre filas normales.
+        if (true) return oldTemplate();
         ItemList.Builder list = new ItemList.Builder();
         JSONObject data = CarMsgPlugin.convData;
         String myName = data == null ? "Tú" : data.optString("me", "Tú");
@@ -139,6 +141,12 @@ public class CarChatsScreen extends Screen {
         ItemList.Builder list = new ItemList.Builder();
         JSONObject data = CarMsgPlugin.convData;
         int n = 0;
+        if (!favs) {
+            list.addItem(new Row.Builder().setTitle("⚡ Órdenes y frases").addText(headTitle(data))
+                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build());
+            list.addItem(new Row.Builder().setTitle("⭐ Favoritos").addText("Elige uno para escribirle")
+                .setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build());
+        }
         JSONArray convs = data == null ? null : data.optJSONArray(favs ? "favs" : "convs");
         for (int i = 0; convs != null && i < convs.length() && n < 10; i++) {
             JSONObject c = convs.optJSONObject(i);
@@ -152,7 +160,7 @@ public class CarChatsScreen extends Screen {
             list.addItem(r.build());
             n++;
         }
-        if (n == 0) list.setNoItemsMessage(data == null ? "Abre Mesh LoRa en el móvil y conecta la radio" : "Aún no hay mensajes");
+        if (n == 0 && favs) list.setNoItemsMessage(data == null ? "Abre Mesh LoRa en el móvil y conecta la radio" : "No tienes favoritos (márcalos con ☆ en la ficha del nodo)");
         if (favs) return new ListTemplate.Builder().setTitle("⭐ Favoritos").setHeaderAction(Action.BACK).setSingleList(list.build()).build();
         ActionStrip strip = new ActionStrip.Builder()
             .addAction(new Action.Builder().setTitle("⭐").setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build())
