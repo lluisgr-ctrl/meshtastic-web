@@ -67,6 +67,15 @@ public class CarChatsScreen extends Screen {
         String myName = data == null ? "Tú" : data.optString("me", "Tú");
         Person me = new Person.Builder().setName(myName).setKey("yo").build();
         int n = 0;
+        // Android Auto con pantalla de mensajería no enseña la cabecera: batería, Frases y Favoritos van como filas arriba.
+        if (!favs) {
+            String st0 = data == null ? "" : data.optString("status", "");
+            String head = data != null && data.optBoolean("online", false) ? myName + (st0.isEmpty() ? "" : " · " + st0) : "Mesh LoRa · sin radio";
+            list.addItem(new Row.Builder().setTitle(head).addText("⚡ Toca para órdenes y frases")
+                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build());
+            list.addItem(new Row.Builder().setTitle("⭐ Favoritos").addText("Elige uno para escribirle")
+                .setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build());
+        }
         if (data != null) {
             JSONArray convs = data.optJSONArray(favs ? "favs" : "convs");
             for (int i = 0; convs != null && i < convs.length() && n < 10; i++) {
@@ -103,7 +112,7 @@ public class CarChatsScreen extends Screen {
                 n++;
             }
         }
-        if (n == 0) list.setNoItemsMessage(data == null
+        if (n == 0 && favs) list.setNoItemsMessage(data == null
             ? "Abre Mesh LoRa en el móvil y conecta la radio"
             : favs ? "No tienes favoritos (márcalos con ☆ en la ficha del nodo)" : "Aún no hay mensajes");
         String st = data == null ? "" : data.optString("status", "");
