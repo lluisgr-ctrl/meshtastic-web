@@ -147,7 +147,8 @@ class Panel {
     if (isNative && this.q(".carRow")) {
       const row = this.q(".carRow"), st = this.q(".carSt");
       row.hidden = false;
-      const upd = () => carDiag().then((d) => { if (!d) return; st.textContent = (d.car === 2 ? "🟢 conectado al coche." : d.car === 1 ? "🟢 coche con Android." : "⚪ sin coche ahora.") + (d.notif ? "" : " ⚠️ Los avisos de la app están desactivados."); });
+      const upd = () => carDiag().then((d) => { if (!d) return; st.textContent = (d.car === 2 ? "🟢 conectado al coche." : d.car === 1 ? "🟢 coche con Android." : "⚪ sin coche ahora.") + (d.notif ? "" : " ⚠️ Los avisos de la app están desactivados.")
+        + (d.screen ? " Pantalla propia abierta en el coche hace " + ago(d.screen) + " (nivel " + d.api + ")." : d.bind ? " Android Auto contactó con la app hace " + ago(d.bind) + " pero no abrió la pantalla." : " Android Auto nunca ha abierto la pantalla propia."); });
       upd(); setInterval(upd, 10000);
       this.q(".carTestBtn").onclick = () => { carTest(); this.toast("🚗 Aviso de prueba enviado"); setTimeout(upd, 500); };
     }

@@ -9,6 +9,14 @@ import androidx.car.app.validation.HostValidator;
 
 // App propia en la pantalla del coche (Android Auto): lista de conversaciones de la malla.
 public class CarAppSvc extends CarAppService {
+    // Diagnóstico: apunta cuándo Android Auto se conecta a la pantalla propia.
+    static void mark(android.content.Context c, String k, long v) {
+        c.getSharedPreferences("coche", 0).edit().putLong(k, v).apply();
+    }
+
+    @Override
+    public void onCreate() { super.onCreate(); mark(this, "bind", System.currentTimeMillis()); }
+
     @NonNull
     @Override
     public HostValidator createHostValidator() {
@@ -23,6 +31,8 @@ public class CarAppSvc extends CarAppService {
             @NonNull
             @Override
             public Screen onCreateScreen(@NonNull Intent intent) {
+                mark(getCarContext(), "screen", System.currentTimeMillis());
+                mark(getCarContext(), "api", getCarContext().getCarAppApiLevel());
                 return new CarChatsScreen(getCarContext());
             }
         };

@@ -54,6 +54,10 @@ public class CarMsgPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("car", carType);
         r.put("notif", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        android.content.SharedPreferences sp = getContext().getSharedPreferences("coche", 0);
+        r.put("bind", sp.getLong("bind", 0));
+        r.put("screen", sp.getLong("screen", 0));
+        r.put("api", sp.getLong("api", 0));
         call.resolve(r);
     }
 
