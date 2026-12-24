@@ -27,23 +27,30 @@ import org.json.JSONObject;
 // Pantalla del coche: conversaciones (canales y contactos) con sus últimos mensajes.
 // Los datos los manda la web (CarMsgPlugin.setConversations); leer y responder vuelven a la web.
 public class CarChatsScreen extends Screen {
-    static CarChatsScreen live;
+    static CarChatsScreen live, liveFavs;
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private long lastInv = 0;
     private boolean invPending = false;
 
-    public CarChatsScreen(@NonNull CarContext ctx) {
+    private final boolean favs; // true = pantalla ⭐ Favoritos
+
+    public CarChatsScreen(@NonNull CarContext ctx) { this(ctx, false); }
+
+    public CarChatsScreen(@NonNull CarContext ctx, boolean favs) {
         super(ctx);
+        this.favs = favs;
         getLifecycle().addObserver(new DefaultLifecycleObserver() {
-            @Override public void onCreate(@NonNull LifecycleOwner o) { live = CarChatsScreen.this; }
-            @Override public void onDestroy(@NonNull LifecycleOwner o) { if (live == CarChatsScreen.this) live = null; }
+            @Override public void onCreate(@NonNull LifecycleOwner o) { if (CarChatsScreen.this.favs) liveFavs = CarChatsScreen.this; else live = CarChatsScreen.this; }
+            @Override public void onDestroy(@NonNull LifecycleOwner o) { if (live == CarChatsScreen.this) live = null; if (liveFavs == CarChatsScreen.this) liveFavs = null; }
         });
     }
 
     // Repintar como mucho cada 600 ms (Google pide no refrescar más a menudo).
-    static void refresh() {
+    static void refresh() { refreshOne(false); refreshOne(true); }
+
+    private static void refreshOne(boolean f) {
         ui.post(() -> {
-            CarChatsScreen s = live;
+            CarChatsScreen s = f ? liveFavs : live;
             if (s == null || s.invPending) return;
             long wait = Math.max(0, 600 - (System.currentTimeMillis() - s.lastInv));
             s.invPending = true;
@@ -60,8 +67,17 @@ public class CarChatsScreen extends Screen {
         String myName = data == null ? "Tú" : data.optString("me", "Tú");
         Person me = new Person.Builder().setName(myName).setKey("yo").build();
         int n = 0;
+        // Android Auto con pantalla de mensajería no enseña la cabecera: batería, Frases y Favoritos van como filas arriba.
+        if (!favs) {
+            String st0 = data == null ? "" : data.optString("status", "");
+            String head = data != null && data.optBoolean("online", false) ? myName + (st0.isEmpty() ? "" : " · " + st0) : "Mesh LoRa · sin radio";
+            list.addItem(new Row.Builder().setTitle(head).addText("⚡ Toca para órdenes y frases")
+                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build());
+            list.addItem(new Row.Builder().setTitle("⭐ Favoritos").addText("Elige uno para escribirle")
+                .setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build());
+        }
         if (data != null) {
-            JSONArray convs = data.optJSONArray("convs");
+            JSONArray convs = data.optJSONArray(favs ? "favs" : "convs");
             for (int i = 0; convs != null && i < convs.length() && n < 10; i++) {
                 JSONObject c = convs.optJSONObject(i);
                 if (c == null) continue;
@@ -96,15 +112,19 @@ public class CarChatsScreen extends Screen {
                 n++;
             }
         }
-        if (n == 0) list.setNoItemsMessage(data == null
+        if (n == 0 && favs) list.setNoItemsMessage(data == null
             ? "Abre Mesh LoRa en el móvil y conecta la radio"
-            : "Aún no hay mensajes");
+            : favs ? "No tienes favoritos (márcalos con ☆ en la ficha del nodo)" : "Aún no hay mensajes");
         String st = data == null ? "" : data.optString("status", "");
         String title = data != null && data.optBoolean("online", false) ? myName + (st.isEmpty() ? "" : " · " + st) : "Mesh LoRa · sin radio";
-        Header header = new Header.Builder().setStartHeaderAction(Action.APP_ICON).setTitle(title)
-            .addEndHeaderAction(new Action.Builder().setTitle("Frases")
-                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build())
-            .build();
+        Header header = favs
+            ? new Header.Builder().setStartHeaderAction(Action.BACK).setTitle("⭐ Favoritos").build()
+            : new Header.Builder().setStartHeaderAction(Action.APP_ICON).setTitle(title)
+                .addEndHeaderAction(new Action.Builder().setTitle("⭐ Favoritos")
+                    .setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build())
+                .addEndHeaderAction(new Action.Builder().setTitle("Frases")
+                    .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build())
+                .build();
         return new ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build();
     }
 
@@ -119,7 +139,7 @@ public class CarChatsScreen extends Screen {
         ItemList.Builder list = new ItemList.Builder();
         JSONObject data = CarMsgPlugin.convData;
         int n = 0;
-        JSONArray convs = data == null ? null : data.optJSONArray("convs");
+        JSONArray convs = data == null ? null : data.optJSONArray(favs ? "favs" : "convs");
         for (int i = 0; convs != null && i < convs.length() && n < 10; i++) {
             JSONObject c = convs.optJSONObject(i);
             if (c == null) continue;
@@ -133,7 +153,10 @@ public class CarChatsScreen extends Screen {
             n++;
         }
         if (n == 0) list.setNoItemsMessage(data == null ? "Abre Mesh LoRa en el móvil y conecta la radio" : "Aún no hay mensajes");
-        ActionStrip strip = new ActionStrip.Builder().addAction(new Action.Builder().setTitle("Frases")
+        if (favs) return new ListTemplate.Builder().setTitle("⭐ Favoritos").setHeaderAction(Action.BACK).setSingleList(list.build()).build();
+        ActionStrip strip = new ActionStrip.Builder()
+            .addAction(new Action.Builder().setTitle("⭐").setOnClickListener(() -> getScreenManager().push(new CarChatsScreen(getCarContext(), true))).build())
+            .addAction(new Action.Builder().setTitle("Frases")
             .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build()).build();
         return new ListTemplate.Builder().setTitle(headTitle(data)).setHeaderAction(Action.APP_ICON).setActionStrip(strip).setSingleList(list.build()).build();
     }
