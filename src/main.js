@@ -2671,7 +2671,7 @@ function carSync() {
     const keys = Object.keys(s.convs).filter((k) => s.convs[k]?.length).sort((a, b) => (!!s.unread[b] - !!s.unread[a]) || last(b) - last(a)).slice(0, 7);
     const favs = [...s.nodes.values()].filter((n) => n.fav && n.num !== s.myNum && !keys.includes("dm:" + n.num))
       .sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 10 - keys.length);
-    const convs = keys.map((k) => {
+    const convOf = (k) => {
       const [t, v] = k.split(":"), ch = t === "ch" ? s.channels.get(Number(v)) : null;
       const list = s.convs[k].slice(-5), un = s.unread[k] || 0;
       return {
@@ -2679,14 +2679,19 @@ function carSync() {
         title: t === "ch" ? "#" + (ch?.name || (Number(v) === 0 ? "General" : "Canal " + v)) : p.nodeName(Number(v)),
         msgs: list.map((m, i) => ({ sender: m.mine ? "" : p.nodeName(m.from), mine: !!m.mine, text: String(m.text || "").replace(/\u0007/g, "").slice(0, 300) + (m.mine ? carStatus(m, t === "dm") : ""), time: +new Date(m.time || m.rxTime || Date.now()), read: m.mine || i < list.length - un })),
       };
-    });
-    for (const n of favs) convs.push({ key: s.myNum + "|dm:" + n.num, group: false, title: "⭐ " + p.nodeName(n.num),
+    };
+    const convs = keys.map(convOf);
+    const favOnly = (n, star) => ({ key: s.myNum + "|dm:" + n.num, group: false, title: (star ? "⭐ " : "") + p.nodeName(n.num),
       msgs: [{ sender: p.nodeName(n.num), mine: false, read: true, time: n.lastHeard || Date.now(),
         text: "Favorito sin mensajes" + (n.lastHeard ? ", oído " + ago(n.lastHeard) : "") + ". Responde para escribirle." }] });
+    // Pantalla ⭐ Favoritos del coche: todos (máx. 10), con su chat si lo hay, para empezar a escribirles.
+    const favList = [...s.nodes.values()].filter((n) => n.fav && n.num !== s.myNum).sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0)).slice(0, 10)
+      .map((n) => (s.convs["dm:" + n.num]?.length ? { ...convOf("dm:" + n.num), title: p.nodeName(n.num) } : favOnly(n, false)));
+    for (const n of favs) convs.push(favOnly(n, true));
     // Cabecera del coche: batería de tu radio y nodos al alcance. Frases rápidas para mandar con un toque.
     const mine = s.nodes.get(s.myNum), bat = mine?.battery, near = [...s.nodes.values()].filter((n) => n.num !== s.myNum && reach(n).cls === "ok").length;
     const status = [bat ? (bat > 100 ? "🔌" : "🔋" + bat + " %") : "", near + " al alcance"].filter(Boolean).join(" · ");
-    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), status, quick: quickPhrases().slice(0, 12), convs,
+    carSetConvs({ me: p.nodeName(s.myNum), online: p.ready(), status, quick: quickPhrases().slice(0, 12), convs, favs: favList,
       // Órdenes de nodo base que se mandan con un toque (sin las que piden nombre o cambian ajustes).
       cmds: BASE_CMDS.flatMap(([, l]) => l).filter((x) => !x[4]).map(([c, ico, lbl, tip]) => ({ c, d: ico + " " + lbl + " · " + tip })) });
   }, 1500);
