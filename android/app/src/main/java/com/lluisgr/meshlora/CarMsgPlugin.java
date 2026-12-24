@@ -186,6 +186,15 @@ public class CarMsgPlugin extends Plugin {
             .setSilent(silent)
             .setAutoCancel(true);
         if (opi != null) b.setContentIntent(opi);
+        // Sin "notification" en automotive_app_desc el coche solo enseña avisos con CarAppExtender (aviso emergente).
+        Object[] lastM = l.get(l.size() - 1);
+        String who = lastM[0] == null ? "Tú" : (String) lastM[0];
+        b.extend(new androidx.car.app.notification.CarAppExtender.Builder()
+            .setContentTitle(group ? in[0] : who)
+            .setContentText((group ? who + ": " : "") + lastM[1])
+            .setSmallIcon(R.drawable.ic_stat_mesh)
+            .setImportance(androidx.core.app.NotificationManagerCompat.IMPORTANCE_HIGH)
+            .build());
         try { NotificationManagerCompat.from(ctx).notify(id, b.build()); } catch (SecurityException e) { /* sin permiso de avisos */ }
     }
 }
