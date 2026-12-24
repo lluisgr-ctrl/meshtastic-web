@@ -16,10 +16,28 @@ import org.json.JSONObject;
 // Frases rápidas en el coche: eliges la frase y luego a quién va (sin dictar).
 public class CarPhrasesScreen extends Screen {
     private final String phrase; // null = lista de frases; si no, lista de destinos para esta frase
+    private final String toKey, toTitle; // si se sabe ya a quién va (Android Auto antiguo: tocar una conversación)
 
-    public CarPhrasesScreen(@NonNull CarContext ctx, String phrase) {
+    public CarPhrasesScreen(@NonNull CarContext ctx, String phrase) { this(ctx, phrase, null, null); }
+
+    public CarPhrasesScreen(@NonNull CarContext ctx, String phrase, String toKey, String toTitle) {
         super(ctx);
         this.phrase = phrase;
+        this.toKey = toKey;
+        this.toTitle = toTitle;
+    }
+
+    private void sendTo(String key, String title, String text) {
+        CarMsgPlugin.emit("reply", key, text);
+        CarMsgPlugin.addOwnToData(key, text);
+        CarToast.makeText(getCarContext(), "Enviado a " + title, CarToast.LENGTH_SHORT).show();
+        getScreenManager().popToRoot();
+        CarChatsScreen.refresh();
+    }
+
+    private void pick(String t) {
+        if (toKey != null) sendTo(toKey, toTitle, t);
+        else getScreenManager().push(new CarPhrasesScreen(getCarContext(), t));
     }
 
     @NonNull
@@ -35,12 +53,12 @@ public class CarPhrasesScreen extends Screen {
                 JSONObject o = oc.optJSONObject(i);
                 if (o == null) continue;
                 final String t = o.optString("c");
-                list.addItem(new Row.Builder().setTitle(t).addText(o.optString("d", "")).setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), t))).build());
+                list.addItem(new Row.Builder().setTitle(t).addText(o.optString("d", "")).setOnClickListener(() -> pick(t)).build());
             }
             JSONArray q = d == null ? null : d.optJSONArray("quick");
             for (int i = 0; q != null && i < q.length() && n < 24; i++, n++) {
                 final String t = q.optString(i);
-                list.addItem(new Row.Builder().setTitle(t).setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), t))).build());
+                list.addItem(new Row.Builder().setTitle(t).setOnClickListener(() -> pick(t)).build());
             }
             if (n == 0) list.setNoItemsMessage("No hay frases (se cambian en la app: 😀 › Editar)");
         } else {
@@ -50,18 +68,14 @@ public class CarPhrasesScreen extends Screen {
                 if (c == null) continue;
                 if (phrase.startsWith("/") && c.optBoolean("group", false)) { n--; continue; } // las órdenes van a un nodo, no a un canal
                 final String key = c.optString("key"), title = c.optString("title", "?");
-                list.addItem(new Row.Builder().setTitle(title).setOnClickListener(() -> {
-                    CarMsgPlugin.emit("reply", key, phrase);
-                    CarMsgPlugin.addOwnToData(key, phrase);
-                    CarToast.makeText(getCarContext(), "Enviado a " + title, CarToast.LENGTH_SHORT).show();
-                    getScreenManager().popToRoot();
-                    CarChatsScreen.refresh();
-                }).build());
+                list.addItem(new Row.Builder().setTitle(title).setOnClickListener(() -> sendTo(key, title, phrase)).build());
             }
             if (n == 0) list.setNoItemsMessage("No hay conversaciones");
         }
-        Header h = new Header.Builder().setStartHeaderAction(Action.BACK)
-            .setTitle(phrase == null ? "Órdenes y frases" : "¿A quién? «" + phrase + "»").build();
+        String t = phrase != null ? "¿A quién? «" + phrase + "»" : toTitle != null ? "Para " + toTitle : "Órdenes y frases";
+        if (getCarContext().getCarAppApiLevel() < 7)
+            return new ListTemplate.Builder().setTitle(t).setHeaderAction(Action.BACK).setSingleList(list.build()).build();
+        Header h = new Header.Builder().setStartHeaderAction(Action.BACK).setTitle(t).build();
         return new ListTemplate.Builder().setHeader(h).setSingleList(list.build()).build();
     }
 }

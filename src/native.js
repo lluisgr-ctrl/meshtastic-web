@@ -124,6 +124,8 @@ export async function nativePick() {
 const CarMsg = registerPlugin("CarMsg");
 export function carNotify(o) { if (isNative) CarMsg.notify(o).catch(() => {}); }
 export function carSetConvs(d) { if (isNative) CarMsg.setConversations(d).catch(() => {}); }
+export const carDiag = () => (isNative ? CarMsg.status().catch(() => null) : Promise.resolve(null));
+export const carTest = () => (isNative ? CarMsg.test().catch(() => {}) : Promise.resolve());
 export function carClear(key) { if (isNative) CarMsg.clear({ key }).catch(() => {}); }
 // cb({ type: "reply"|"read", key, text }) para respuestas dictadas / «marcar como leído».
 export function onCar(cb) {

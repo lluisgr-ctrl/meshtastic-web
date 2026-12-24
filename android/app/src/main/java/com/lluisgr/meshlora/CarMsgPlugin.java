@@ -36,10 +36,37 @@ public class CarMsgPlugin extends Plugin {
     // Lo que se ve en la pantalla del coche: { me, online, convs: [{ key, title, group, msgs: [{ sender, text, time, read, mine }] }] }
     static volatile org.json.JSONObject convData;
 
+    static volatile int carType = 0; // 0 = sin coche, 1 = coche con Android nativo, 2 = Android Auto (proyección)
+
     @Override
     public void load() {
         inst = this;
         channel(getContext());
+        final Context ctx = getContext();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try { new androidx.car.app.connection.CarConnection(ctx).getType().observeForever(t -> carType = t == null ? 0 : t); } catch (Exception e) { /* nada */ }
+        });
+    }
+
+    // Diagnóstico para la app: ¿hay coche conectado? ¿avisos permitidos?
+    @PluginMethod
+    public void status(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("car", carType);
+        r.put("notif", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(r);
+    }
+
+    // Aviso de prueba (para ver si llega al coche sin esperar un mensaje de la malla).
+    @PluginMethod
+    public void test(PluginCall call) {
+        String key = "0|prueba";
+        info.put(key, new String[] { "Prueba", "0", "Tú" });
+        List<Object[]> l = new ArrayList<>();
+        l.add(new Object[] { "Mesh LoRa", "Mensaje de prueba: si lo oyes en el coche, funciona.", System.currentTimeMillis() });
+        hist.put(key, l);
+        post(getContext(), key, false);
+        call.resolve();
     }
 
     static void channel(Context ctx) {

@@ -6,6 +6,8 @@ import androidx.annotation.NonNull;
 import androidx.car.app.CarContext;
 import androidx.car.app.Screen;
 import androidx.car.app.model.Action;
+import androidx.car.app.model.ActionStrip;
+import androidx.car.app.model.Row;
 import androidx.car.app.messaging.model.CarMessage;
 import androidx.car.app.model.CarText;
 import androidx.car.app.messaging.model.ConversationCallback;
@@ -52,6 +54,7 @@ public class CarChatsScreen extends Screen {
     @NonNull
     @Override
     public Template onGetTemplate() {
+        if (getCarContext().getCarAppApiLevel() < 7) return oldTemplate();
         ItemList.Builder list = new ItemList.Builder();
         JSONObject data = CarMsgPlugin.convData;
         String myName = data == null ? "Tú" : data.optString("me", "Tú");
@@ -103,5 +106,35 @@ public class CarChatsScreen extends Screen {
                 .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build())
             .build();
         return new ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build();
+    }
+
+    static String headTitle(JSONObject data) {
+        String myName = data == null ? "Tú" : data.optString("me", "Tú");
+        String st = data == null ? "" : data.optString("status", "");
+        return data != null && data.optBoolean("online", false) ? myName + (st.isEmpty() ? "" : " · " + st) : "Mesh LoRa · sin radio";
+    }
+
+    // Android Auto antiguo (sin plantillas de conversación): filas con el último mensaje; al tocar, frases para contestar.
+    private Template oldTemplate() {
+        ItemList.Builder list = new ItemList.Builder();
+        JSONObject data = CarMsgPlugin.convData;
+        int n = 0;
+        JSONArray convs = data == null ? null : data.optJSONArray("convs");
+        for (int i = 0; convs != null && i < convs.length() && n < 10; i++) {
+            JSONObject c = convs.optJSONObject(i);
+            if (c == null) continue;
+            JSONArray msgs = c.optJSONArray("msgs");
+            JSONObject last = msgs == null || msgs.length() == 0 ? null : msgs.optJSONObject(msgs.length() - 1);
+            final String key = c.optString("key"), title = c.optString("title", "?");
+            Row.Builder r = new Row.Builder().setTitle(title)
+                .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null, key, title)));
+            if (last != null) r.addText((last.optBoolean("mine", false) ? "Tú" : last.optString("sender", "?")) + ": " + last.optString("text", ""));
+            list.addItem(r.build());
+            n++;
+        }
+        if (n == 0) list.setNoItemsMessage(data == null ? "Abre Mesh LoRa en el móvil y conecta la radio" : "Aún no hay mensajes");
+        ActionStrip strip = new ActionStrip.Builder().addAction(new Action.Builder().setTitle("Frases")
+            .setOnClickListener(() -> getScreenManager().push(new CarPhrasesScreen(getCarContext(), null))).build()).build();
+        return new ListTemplate.Builder().setTitle(headTitle(data)).setHeaderAction(Action.APP_ICON).setActionStrip(strip).setSingleList(list.build()).build();
     }
 }
