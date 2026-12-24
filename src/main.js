@@ -1,4 +1,4 @@
-import { isNative, keepAlive, nativePick, carNotify, carClear, onCar, carSetConvs } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
+import { isNative, keepAlive, nativePick, carNotify, carClear, onCar, carSetConvs, carDiag, carTest } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -143,6 +143,14 @@ class Panel {
     this.q(".btnTx").onclick = () => this.toggleTx();
     this.q(".btnPhoneGps").onclick = () => this.togglePhoneGps();
     { const sel = this.q(".nearKm"); if (sel) { sel.value = nearKm() + ""; sel.onchange = () => { localStorage.setItem("mesh.nearKm", sel.value); for (const n of this.state.nodes.values()) n.nearIn = undefined; this.toast(+sel.value ? `📍 Te avisaré si un favorito está a menos de ${fmtKm(+sel.value)}` : "📍 Aviso de cercanía desactivado"); this.checkNear(); }; } }
+    // APK: estado de Android Auto y aviso de prueba (Radio › Guardar/Cargar).
+    if (isNative && this.q(".carRow")) {
+      const row = this.q(".carRow"), st = this.q(".carSt");
+      row.hidden = false;
+      const upd = () => carDiag().then((d) => { if (!d) return; st.textContent = (d.car === 2 ? "🟢 conectado al coche." : d.car === 1 ? "🟢 coche con Android." : "⚪ sin coche ahora.") + (d.notif ? "" : " ⚠️ Los avisos de la app están desactivados."); });
+      upd(); setInterval(upd, 10000);
+      this.q(".carTestBtn").onclick = () => { carTest(); this.toast("🚗 Aviso de prueba enviado"); setTimeout(upd, 500); };
+    }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
     this.q(".chatTitle").onclick = (e) => {
@@ -2686,7 +2694,7 @@ function carSync() {
 
 // Android Auto / avisos de la APK: «Responder» y «Marcar como leído» llegan aquí (clave «miRadio|conversación»).
 onCar(function car(e, tries = 0) {
-  const i = (e?.key || "").indexOf("|"); if (i < 0 || e.key.endsWith("|aviso")) return;
+  const i = (e?.key || "").indexOf("|"); if (i < 0 || e.key.endsWith("|aviso") || e.key.endsWith("|prueba")) return;
   const num = e.key.slice(0, i), key = e.key.slice(i + 1);
   const p = app.panels.find((x) => String(x.state.myNum) === num);
   // Con la app recién abierta la radio aún no está: se reintenta durante un minuto.
