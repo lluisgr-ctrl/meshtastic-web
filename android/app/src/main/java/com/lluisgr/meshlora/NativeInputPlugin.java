@@ -2,6 +2,9 @@ package com.lluisgr.meshlora;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.WindowManager;
@@ -31,6 +34,11 @@ public class NativeInputPlugin extends Plugin {
             et.setMaxLines(6);
             et.setGravity(Gravity.TOP | Gravity.START);
             et.setSelection(text.length());
+            // Colores fijos (el tema del sistema dejaba letra oscura sobre fondo oscuro).
+            et.setTextColor(Color.WHITE);
+            et.setHintTextColor(Color.parseColor("#8a9aa8"));
+            et.setTextSize(18);
+            et.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#22c55e")));
             FrameLayout box = new FrameLayout(act);
             int p = (int) (18 * act.getResources().getDisplayMetrics().density);
             box.setPadding(p, p / 2, p, 0);
@@ -43,10 +51,17 @@ public class NativeInputPlugin extends Plugin {
                 .setOnCancelListener((x) -> finish(call, done, et, false))
                 .create();
             if (d.getWindow() != null) {
+                d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#1b2530")));
                 d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
                 d.getWindow().setGravity(Gravity.BOTTOM);
             }
             d.show();
+            int green = Color.parseColor("#22c55e");
+            if (d.getButton(AlertDialog.BUTTON_POSITIVE) != null) d.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(green);
+            if (d.getButton(AlertDialog.BUTTON_NEGATIVE) != null) d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.parseColor("#c7d2de"));
+            android.widget.TextView tt = d.findViewById(android.R.id.title);
+            if (tt == null) tt = d.findViewById(act.getResources().getIdentifier("alertTitle", "id", "android"));
+            if (tt != null) tt.setTextColor(Color.WHITE);
             et.requestFocus();
         });
     }
