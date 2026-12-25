@@ -1,4 +1,4 @@
-import { isNative, keepAlive, nativePick, carNotify, carClear, onCar, carSetConvs, carDiag, carTest } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
+import { isNative, keepAlive, nativePick, carNotify, carClear, onCar, carSetConvs, carDiag, carTest, nativeAsk } from "./native.js"; // primero: en la app Android pone el Bluetooth nativo
 import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
@@ -139,6 +139,24 @@ class Panel {
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     // En Android no se toca el cuadro mientras el teclado está componiendo una palabra: cambiarle el alto o
     // lo de alrededor a cada letra hacía que el texto no se viera y saliera al revés.
+    // APK: el mensaje se escribe en un cuadro nativo de Android (el de la web fallaba con SwiftKey).
+    if (isNative) {
+      const mi = this.q(".msgInput");
+      mi.readOnly = true; mi.setAttribute("inputmode", "none");
+      const open = (e) => {
+        e?.preventDefault(); mi.blur();
+        if (this._asking) return; this._asking = true;
+        const cur = this.state.current || "", [t, v] = cur.split(":");
+        const title = t === "dm" ? "Para " + this.nodeName(Number(v)) : t === "ch" ? "Canal " + (this.state.channels.get(Number(v))?.name || (Number(v) === 0 ? "General" : v)) : "";
+        nativeAsk({ text: mi.value, hint: mi.placeholder, title }).then((r) => {
+          this._asking = false;
+          if (!r) return;
+          mi.value = r.text || ""; this.updateCount();
+          if (r.send && mi.value.trim()) this.send();
+        });
+      };
+      mi.addEventListener("focus", open); mi.addEventListener("click", open);
+    }
     { const mi = this.q(".msgInput"); let comp = false, t = 0;
       const later = () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if (!comp) { this.updateCount(); this.updateMentions(); } }); };
       // Mientras escribes no se repinta nada (con muchos nodos los refrescos ocupaban el móvil y el teclado
