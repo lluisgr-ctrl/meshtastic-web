@@ -3,6 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<script>
+// Móvil: letra 18 % más grande escalando la página entera con el viewport (antes con CSS zoom, que en Android
+// descolocaba el cursor del teclado: el texto no se veía y salía al revés).
+(function () {
+  var m = document.querySelector('meta[name="viewport"]'), base = m.content;
+  function fit() {
+    var w = (Math.abs(window.orientation || 0) === 90) ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    if (w / 1.18 <= 600) m.content = "width=" + Math.round(w / 1.18) + ", initial-scale=1.18, maximum-scale=1.18, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content";
+    else m.content = base;
+  }
+  fit(); addEventListener("orientationchange", function () { setTimeout(fit, 200); });
+})();
+</script>
 <meta name="theme-color" content="#0f1720">
 <title>MeshOS</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -87,7 +100,7 @@
     .tabs button { padding-top:3px; padding-bottom:3px; }
   }
   /* Móvil: todo un 18 % más grande para leer bien (en PC se mantiene compacto). */
-  @media (max-width: 600px) { body { zoom:1.18; height:calc(var(--appH, 100vh) / 1.18); right:auto; width:calc(100vw / 1.18); } }
+
   @media (max-width: 600px) { .chatTitle .kind { display:none; } header.top h1 small { display:block; font-size:9px !important; line-height:1; margin-top:1px; } header.top h1 { font-size:16px; } }
   @media (min-width: 901px) { #radioTabs { display:none !important; } }
   @media (max-width: 900px) { #panels[data-count] { grid-template-columns:1fr; grid-template-rows:1fr; } #panels .panel.mhide { display:none; } }
