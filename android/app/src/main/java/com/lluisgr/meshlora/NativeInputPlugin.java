@@ -23,15 +23,20 @@ public class NativeInputPlugin extends Plugin {
     @PluginMethod
     public void ask(PluginCall call) {
         final String text = call.getString("text", ""), hint = call.getString("hint", ""), title = call.getString("title", "");
+        final String kind = call.getString("kind", "text"), ok = call.getString("ok", "Aceptar");
+        final boolean multi = Boolean.TRUE.equals(call.getBoolean("multi", false));
         final Activity act = getActivity();
         act.runOnUiThread(() -> {
             final boolean[] done = { false };
+            final AlertDialog[] dlg = { null };
             final EditText et = new EditText(act);
             et.setText(text);
             et.setHint(hint);
-            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-            et.setMinLines(2);
-            et.setMaxLines(6);
+            if ("number".equals(kind)) et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            else if ("password".equals(kind)) et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            else if (multi) { et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); et.setMinLines(2); et.setMaxLines(6); }
+            else { et.setInputType(InputType.TYPE_CLASS_TEXT); et.setSingleLine(true); }
+            if (!multi) et.setOnEditorActionListener((v, id, ev) -> { if (dlg[0] != null) { finish(call, done, et, true); dlg[0].dismiss(); } return true; });
             et.setGravity(Gravity.TOP | Gravity.START);
             et.setSelection(text.length());
             // Colores fijos (el tema del sistema dejaba letra oscura sobre fondo oscuro).
@@ -46,10 +51,11 @@ public class NativeInputPlugin extends Plugin {
             AlertDialog d = new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title.isEmpty() ? null : title)
                 .setView(box)
-                .setPositiveButton("Enviar", (x, w) -> finish(call, done, et, true))
+                .setPositiveButton(ok, (x, w) -> finish(call, done, et, true))
                 .setNegativeButton("Cancelar", (x, w) -> finish(call, done, et, false))
                 .setOnCancelListener((x) -> finish(call, done, et, false))
                 .create();
+            dlg[0] = d;
             if (d.getWindow() != null) {
                 d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#1b2530")));
                 d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);

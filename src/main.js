@@ -139,24 +139,6 @@ class Panel {
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
     // En Android no se toca el cuadro mientras el teclado está componiendo una palabra: cambiarle el alto o
     // lo de alrededor a cada letra hacía que el texto no se viera y saliera al revés.
-    // APK: el mensaje se escribe en un cuadro nativo de Android (el de la web fallaba con SwiftKey).
-    if (isNative) {
-      const mi = this.q(".msgInput");
-      mi.readOnly = true; mi.setAttribute("inputmode", "none");
-      const open = (e) => {
-        e?.preventDefault(); mi.blur();
-        if (this._asking) return; this._asking = true;
-        const cur = this.state.current || "", [t, v] = cur.split(":");
-        const title = t === "dm" ? "Para " + this.nodeName(Number(v)) : t === "ch" ? "Canal " + (this.state.channels.get(Number(v))?.name || (Number(v) === 0 ? "General" : v)) : "";
-        nativeAsk({ text: mi.value, hint: mi.placeholder, title }).then((r) => {
-          this._asking = false;
-          if (!r) return;
-          mi.value = r.text || ""; this.updateCount();
-          if (r.send && mi.value.trim()) this.send();
-        });
-      };
-      mi.addEventListener("focus", open); mi.addEventListener("click", open);
-    }
     { const mi = this.q(".msgInput"); let comp = false, t = 0;
       const later = () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if (!comp) { this.updateCount(); this.updateMentions(); } }); };
       // Mientras escribes no se repinta nada (con muchos nodos los refrescos ocupaban el móvil y el teclado
@@ -3011,6 +2993,47 @@ function dur(sec) {
 }
 
 // Altura real visible (Android cambia la altura al mostrar/ocultar la barra de Chrome o el teclado).
+// APK: todas las cajas de texto se rellenan con un cuadro nativo de Android. El cuadro de la web, con
+// algunos teclados (SwiftKey), perdía el cursor: no se veía lo escrito y salía al revés.
+if (isNative) {
+  const TEXTY = /^(text|search|number|email|url|tel|password|)$/;
+  const isBox = (el) => el && ((el.tagName === "TEXTAREA") || (el.tagName === "INPUT" && TEXTY.test(el.type || ""))) && !el.disabled && !el.dataset.realRo;
+  const prep = (el) => {
+    if (!isBox(el) || el.dataset.nat) return;
+    if (el.readOnly) { el.dataset.realRo = "1"; return; }
+    el.dataset.nat = "1"; el.readOnly = true; el.setAttribute("inputmode", "none");
+  };
+  let asking = false, lastEnd = 0;
+  const ask = (el) => {
+    if (asking || Date.now() - lastEnd < 700) return; asking = true; el.blur();
+    const panel = app.panels.find((p) => p.root?.contains?.(el)) || app.panels[0];
+    const isMsg = el.classList.contains("msgInput");
+    let title = "";
+    if (isMsg && panel) {
+      const [t, v] = (panel.state.current || "").split(":");
+      title = t === "dm" ? "Para " + panel.nodeName(Number(v)) : t === "ch" ? "Canal " + (panel.state.channels.get(Number(v))?.name || (Number(v) === 0 ? "General" : v)) : "";
+    } else {
+      const lab = el.labels?.[0] || el.closest("label");
+      title = (lab?.textContent || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    }
+    nativeAsk({ text: el.value, hint: el.placeholder || "", title, multi: el.tagName === "TEXTAREA",
+      kind: el.type === "number" ? "number" : el.type === "password" ? "password" : "text", ok: isMsg ? "Enviar" : "Aceptar" }).then((r) => {
+      asking = false; lastEnd = Date.now();
+      if (!r) return;
+      el.value = r.text || "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (r.send) {
+        if (isMsg) { if (el.value.trim()) panel?.send(); }
+        else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      }
+    });
+  };
+  document.addEventListener("pointerdown", (e) => prep(e.target), true);
+  document.addEventListener("focusin", (e) => { const el = e.target; if (!isBox(el)) return; prep(el); if (el.dataset.nat) ask(el); }, true);
+  document.addEventListener("click", (e) => { const el = e.target; if (isBox(el) && el.dataset.nat && document.activeElement !== el) ask(el); }, true);
+}
+
 // Tocar el logo enseña la versión (en el móvil no cabe en la cabecera).
 document.querySelector("header.top h1")?.addEventListener("click", () => {
   const v = document.querySelector("header.top h1 small")?.textContent || "";
