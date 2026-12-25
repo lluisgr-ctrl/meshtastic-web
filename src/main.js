@@ -137,7 +137,13 @@ class Panel {
       jb.onclick = () => { this.jumpNew = 0; box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); };
     }
     window.visualViewport?.addEventListener("resize", () => { if (document.activeElement === this.q(".msgInput")) this.toBottom(800); });
-    this.q(".msgInput").addEventListener("input", () => { this.updateCount(); this.updateMentions(); });
+    // En Android no se toca el cuadro mientras el teclado está componiendo una palabra: cambiarle el alto o
+    // lo de alrededor a cada letra hacía que el texto no se viera y saliera al revés.
+    { const mi = this.q(".msgInput"); let comp = false, t = 0;
+      const later = () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if (!comp) { this.updateCount(); this.updateMentions(); } }); };
+      mi.addEventListener("compositionstart", () => { comp = true; });
+      mi.addEventListener("compositionend", () => { comp = false; later(); });
+      mi.addEventListener("input", (e) => { if (e.isComposing || comp) return; later(); }); }
     this.q(".msgInput").addEventListener("blur", () => setTimeout(() => { const mp = this.q(".mentPop"); if (mp) mp.hidden = true; }, 150));
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
@@ -1157,7 +1163,7 @@ class Panel {
     if (!input || !pop) return;
     const before = input.value.slice(0, input.selectionStart ?? input.value.length);
     const mt = before.match(/(^|\s)@([^\s@]*)$/);
-    if (!mt) { pop.hidden = true; return; }
+    if (!mt) { if (!pop.hidden) pop.hidden = true; return; }
     const q = mt[2].toLowerCase(), s = this.state;
     const list = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.shortName)
       .filter((n) => !q || n.shortName.toLowerCase().startsWith(q) || (n.longName || "").toLowerCase().includes(q))
@@ -1183,11 +1189,13 @@ class Panel {
   updateCount() {
     const input = this.q(".msgInput"), el = this.q(".msgCount");
     if (!input || !el) return;
-    input.style.height = "";
-    if (input.scrollHeight > input.clientHeight + 4) input.style.height = Math.min(input.scrollHeight + 2, 120) + "px";
+    // Alto automático solo si hace falta crecer o encoger (sin reiniciarlo a cada letra).
+    const multi = input.value.includes("\n") || input.scrollHeight > input.clientHeight + 4;
+    if (multi) { const h = Math.min(input.scrollHeight + 2, 120) + "px"; if (input.style.height !== h) input.style.height = h; }
+    else if (input.style.height) { input.style.height = ""; }
     const n = new TextEncoder().encode(input.value.trim()).length;
-    if (n < 140) { el.hidden = true; return; }
-    el.hidden = false;
+    if (n < 140) { if (!el.hidden) el.hidden = true; return; }
+    if (el.hidden) el.hidden = false;
     const k = n > MSG_MAX ? splitMsg(input.value.trim()).length : 1;
     el.textContent = k > 1 ? `${n} · ${k} partes` : `${n}/${MSG_MAX}`;
     el.classList.toggle("over", k > 1);
