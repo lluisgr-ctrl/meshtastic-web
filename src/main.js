@@ -1873,9 +1873,10 @@ class Panel {
         : `<div class="toWho"><span class="toLine"><span class="toPre">Canal</span> <b>${esc(toName)}</b></span><span class="toSub">${sub}</span></div>`;
       this.q(".chatTitle").className = "chatTitle " + (t === "dm" ? "isDm" : "isCh");
       this.q(".chatTitle").innerHTML = `<button class="backConv" title="Volver a la lista de conversaciones">←</button>${ico}${who}<span class="me" title="Envías desde ${esc(s.myNum ? this.longName(s.myNum) : "")}">desde 📡 ${esc(me)}</span><button class="small muteConv" title="${this.isMuted(s.current) ? "Silenciado: toca para volver a recibir avisos" : "Silenciar: no avisar de mensajes nuevos aquí"}">${this.isMuted(s.current) ? "🔕" : "🔔"}</button><button class="small clearConv" title="Borrar los mensajes pero dejar la conversación (solo en esta app)">🧹<span class="lbl"> Vaciar</span></button>${t === "dm" ? `<button class="small delConv" title="Quitar este chat de la lista (solo en esta app)">🗑️<span class="lbl"> Borrar</span></button>` : ""}`;
-      { const c = this.q(".composer") || this.q(".msgInput")?.parentElement; if (c) c.classList.toggle("toDm", t === "dm"); }
-      { const cb = this.q(".composer .cmdConv"); if (cb) cb.hidden = t !== "dm"; }
-      this.q(".msgInput").placeholder = t === "dm" ? `Mensaje privado para ${toName}…` : `Mensaje para el canal ${toName} (lo leen todos)…`;
+      { const c = this.q(".composer") || this.q(".msgInput")?.parentElement; if (c && c.classList.contains("toDm") !== (t === "dm")) c.classList.toggle("toDm", t === "dm"); }
+      { const cb = this.q(".composer .cmdConv"); if (cb && cb.hidden !== (t !== "dm")) cb.hidden = t !== "dm"; }
+      // Solo si cambia: reescribir el placeholder mientras escribes en Android mueve el cursor al principio (texto al revés).
+      { const mi = this.q(".msgInput"), ph = t === "dm" ? `Mensaje privado para ${toName}…` : `Mensaje para el canal ${toName} (lo leen todos)…`; if (mi.placeholder !== ph) mi.placeholder = ph; }
     }
     this.q(".sendBtn").disabled = !this.ready() && !s.myNum;
     this.q(".statsAll").disabled = !this.ready();
