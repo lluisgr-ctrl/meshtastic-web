@@ -2994,6 +2994,9 @@ function dur(sec) {
 
 // Altura real visible (Android cambia la altura al mostrar/ocultar la barra de Chrome o el teclado).
 function fitHeight() {
+  // En la APK el alto lo pone Android (deja sitio a barras y teclado): aquí no se toca, o se encogía dos veces
+  // y la pantalla quedaba en blanco al abrir el teclado.
+  if (isNative) { document.documentElement.style.setProperty("--appH", "100%"); return; }
   const h = window.visualViewport?.height || window.innerHeight;
   document.documentElement.style.setProperty("--appH", Math.round(h) + "px");
   window.scrollTo(0, 0);
