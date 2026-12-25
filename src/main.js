@@ -141,9 +141,15 @@ class Panel {
     // lo de alrededor a cada letra hacía que el texto no se viera y saliera al revés.
     { const mi = this.q(".msgInput"); let comp = false, t = 0;
       const later = () => { cancelAnimationFrame(t); t = requestAnimationFrame(() => { if (!comp) { this.updateCount(); this.updateMentions(); } }); };
-      mi.addEventListener("compositionstart", () => { comp = true; });
-      mi.addEventListener("compositionend", () => { comp = false; later(); });
-      mi.addEventListener("input", (e) => { if (e.isComposing || comp) return; later(); }); }
+      // Mientras escribes no se repinta nada (con muchos nodos los refrescos ocupaban el móvil y el teclado
+      // perdía la pista del cursor: el texto no se veía y salía al revés). Se repinta al parar 1,5 s.
+      const typing = () => { this._typingUntil = Date.now() + 1500; };
+      mi.addEventListener("compositionstart", () => { comp = true; typing(); });
+      mi.addEventListener("compositionupdate", typing);
+      mi.addEventListener("keydown", typing);
+      mi.addEventListener("compositionend", () => { comp = false; typing(); later(); });
+      mi.addEventListener("input", (e) => { typing(); if (e.isComposing || comp) return; later(); });
+      mi.addEventListener("blur", () => { this._typingUntil = 0; }); }
     this.q(".msgInput").addEventListener("blur", () => setTimeout(() => { const mp = this.q(".mentPop"); if (mp) mp.hidden = true; }, 150));
     this.q(".msgInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
     this.q(".btnTx").onclick = () => this.toggleTx();
@@ -1128,7 +1134,7 @@ class Panel {
     if (!this.ready() && !s.myNum) return this.toast("Conecta una radio primero");
     const parts = splitMsg(text);
     if (parts.length > 9) return this.toast("Mensaje demasiado largo (máx. 9 trozos)");
-    input.value = ""; this.updateCount();
+    input.value = ""; this.updateCount(); this._typingUntil = 0;
     const rep = this.replyTo?.key === s.current ? this.replyTo.id : undefined;
     this.setReply(null);
     if (!this.ready()) {
@@ -1465,8 +1471,13 @@ class Panel {
     for (const n of s.nodes.values()) if (n.rawLH && !n.live) n.lastHeard = Math.min(Date.now(), n.rawLH * 1000 + base);
   }
 
-  renderAll() {
+  renderAll(force) {
     if (isNative) carSync();
+    const wait = (this._typingUntil || 0) - Date.now();
+    if (!force && wait > 0) {
+      if (!this._typingT) this._typingT = setTimeout(() => { this._typingT = 0; this.renderAll(); }, wait + 50);
+      return;
+    }
     const s = this.state;
     this.applyClock();
     const st = this.q(".status");
