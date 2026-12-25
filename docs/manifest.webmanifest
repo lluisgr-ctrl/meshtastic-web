@@ -1,6 +1,6 @@
 {
-  "name": "Mesh LoRa",
-  "short_name": "Mesh LoRa",
+  "name": "MeshOS",
+  "short_name": "MeshOS",
   "description": "Conecta radios Meshtastic por Bluetooth o USB: chat, nodos, mapa, configuración y control remoto.",
   "lang": "es",
   "id": "./",

@@ -15,7 +15,7 @@ public class KeepAlivePlugin extends Plugin {
     @PluginMethod
     public void start(PluginCall call) {
         Intent i = new Intent(getContext(), KeepAliveService.class);
-        i.putExtra("title", call.getString("title", "Mesh LoRa"));
+        i.putExtra("title", call.getString("title", "MeshOS"));
         i.putExtra("text", call.getString("text", "Conectada a la radio"));
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) getContext().startForegroundService(i);

@@ -1,4 +1,4 @@
-// Service worker de Mesh LoRa: guarda la app para abrirla sin conexión.
+// Service worker de MeshOS: guarda la app para abrirla sin conexión.
 // Estrategia: red primero (para recibir versiones nuevas) y, si no hay red, la copia guardada.
 const CACHE = "mesh-lora-__VERSION__";
 const MAPS = "mesh-maps-v1"; // no lleva versión: los mapas guardados se conservan al actualizar la app

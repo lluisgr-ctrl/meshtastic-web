@@ -96,7 +96,7 @@ if (isNative) {
 let kaOn = false;
 export function keepAlive(on, text) {
   if (!isNative) return;
-  if (on) { KeepAlive.start({ title: "Mesh LoRa", text: text || "Conectada a la radio" }).then(() => (kaOn = true)).catch(() => {}); }
+  if (on) { KeepAlive.start({ title: "MeshOS", text: text || "Conectada a la radio" }).then(() => (kaOn = true)).catch(() => {}); }
   else if (kaOn) { KeepAlive.stop().catch(() => {}); kaOn = false; }
 }
 

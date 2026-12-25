@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Mesh LoRa</string>
-    <string name="title_activity_main">Mesh LoRa</string>
+    <string name="app_name">MeshOS</string>
+    <string name="title_activity_main">MeshOS</string>
     <string name="package_name">com.lluisgr.meshlora</string>
     <string name="custom_url_scheme">com.lluisgr.meshlora</string>
 </resources>
