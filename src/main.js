@@ -3011,6 +3011,12 @@ function dur(sec) {
 }
 
 // Altura real visible (Android cambia la altura al mostrar/ocultar la barra de Chrome o el teclado).
+// Tocar el logo enseña la versión (en el móvil no cabe en la cabecera).
+document.querySelector("header.top h1")?.addEventListener("click", () => {
+  const v = document.querySelector("header.top h1 small")?.textContent || "";
+  (app.panels[0]?.toast ? app.panels[0].toast("MeshOS " + v) : alert("MeshOS " + v));
+});
+
 function fitHeight() {
   // En la APK el alto lo pone Android (deja sitio a barras y teclado): aquí no se toca, o se encogía dos veces
   // y la pantalla quedaba en blanco al abrir el teclado.

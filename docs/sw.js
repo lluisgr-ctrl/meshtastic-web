@@ -1,6 +1,6 @@
 // Service worker de MeshOS: guarda la app para abrirla sin conexión.
 // Estrategia: red primero (para recibir versiones nuevas) y, si no hay red, la copia guardada.
-const CACHE = "mesh-lora-20261225-1912";
+const CACHE = "mesh-lora-20261225-1942";
 const MAPS = "mesh-maps-v1"; // no lleva versión: los mapas guardados se conservan al actualizar la app
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
