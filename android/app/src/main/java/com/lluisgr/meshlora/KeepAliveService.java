@@ -30,7 +30,7 @@ public class KeepAliveService extends Service {
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new NotificationCompat.Builder(this, CH)
-            .setContentTitle(title != null ? title : "Mesh LoRa")
+            .setContentTitle(title != null ? title : "MeshOS")
             .setContentText(text != null ? text : "Conectada a la radio")
             .setSmallIcon(R.drawable.ic_stat_mesh)
             .setOngoing(true)

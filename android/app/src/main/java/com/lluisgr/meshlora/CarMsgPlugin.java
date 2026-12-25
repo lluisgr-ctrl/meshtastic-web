@@ -67,7 +67,7 @@ public class CarMsgPlugin extends Plugin {
         String key = "0|prueba";
         info.put(key, new String[] { "Prueba", "0", "Tú" });
         List<Object[]> l = new ArrayList<>();
-        l.add(new Object[] { "Mesh LoRa", "Mensaje de prueba: si lo oyes en el coche, funciona.", System.currentTimeMillis() });
+        l.add(new Object[] { "MeshOS", "Mensaje de prueba: si lo oyes en el coche, funciona.", System.currentTimeMillis() });
         hist.put(key, l);
         post(getContext(), key, false);
         call.resolve();
@@ -84,7 +84,7 @@ public class CarMsgPlugin extends Plugin {
     @PluginMethod
     public void notify(PluginCall call) {
         String key = call.getString("key", "");
-        info.put(key, new String[] { call.getString("conv", "Mesh LoRa"), call.getBoolean("group", false) ? "1" : "0", call.getString("me", "Tú") });
+        info.put(key, new String[] { call.getString("conv", "MeshOS"), call.getBoolean("group", false) ? "1" : "0", call.getString("me", "Tú") });
         List<Object[]> l = hist.get(key);
         if (l == null) hist.put(key, l = new ArrayList<>());
         l.add(new Object[] { call.getString("sender", "?"), call.getString("text", ""), System.currentTimeMillis() });

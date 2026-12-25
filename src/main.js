@@ -2991,7 +2991,7 @@ function updateAppBadge() {
 // Aviso del sistema con la app en segundo plano. En Android hay que hacerlo a través del service worker.
 async function notify(title, body) {
   // En la APK (y en Android Auto, que los lee en voz alta): aviso con formato de mensaje en la conversación «Avisos».
-  if (isNative) return carNotify({ key: "0|aviso", conv: "Avisos", sender: "Mesh LoRa", text: title + ": " + body, group: false, me: "Tú" });
+  if (isNative) return carNotify({ key: "0|aviso", conv: "Avisos", sender: "MeshOS", text: title + ": " + body, group: false, me: "Tú" });
   if (window.Notification?.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
