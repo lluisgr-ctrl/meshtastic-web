@@ -970,6 +970,7 @@ class Panel {
     add("📍 Posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("⚡ Órdenes", "Órdenes rápidas para un nodo base con MeshTerminal (/estado, /bat, /nodos…)", () => { ov.close(); openBaseCmds(this, n.num); });
     add("🚶 Cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
+    add("🔑 Renovar clave", "Si responde al Probar pero no a los privados: tu radio olvida la clave guardada de este nodo y la vuelve a pedir (sigue en favoritos)", () => { ov.close(); this.renewKey(n); });
     if (n.trace?.ok && n.trace.goN) add("🗺️ Ruta", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
@@ -2401,6 +2402,24 @@ class Panel {
     try { localStorage.setItem("mesh.pings." + s.myNum, JSON.stringify(out)); } catch {}
   }
 
+
+  // Clave vieja: la radio no sustituye la clave pública guardada de un nodo, así que los privados
+  // no se pueden descifrar (el ping sí va, sin cifrar). Olvidarlo y pedir su ficha de nuevo; si era favorito, se repone.
+  async renewKey(n) {
+    const s = this.state;
+    if (!this.ready()) return this.toast("Conecta una radio primero");
+    if (!confirm(`¿Renovar la clave de ${this.nodeName(n.num)}?\n\nTu radio lo olvida un momento y le pide su ficha otra vez. Si era favorito, vuelve a serlo.`)) return;
+    const wasFav = !!n.fav;
+    try { await s.device.removeNodeByNum(n.num); } catch { return this.toast("La radio no confirmó"); }
+    this.toast("Clave olvidada: le pido la nueva…");
+    await new Promise((r) => setTimeout(r, 1500));
+    n.ping = null; this.probe(n, "ping");
+    const t0 = Date.now();
+    while (n.ping?.pending && Date.now() - t0 < 80e3) await new Promise((r) => setTimeout(r, 1000));
+    const nn = s.nodes.get(n.num) || n;
+    if (wasFav) { nn.fav = false; await this.toggleFav(nn); }
+    this.toast(n.ping?.ok ? `🔑 Clave de ${this.nodeName(n.num)} renovada. Prueba ahora el privado.` : `${this.nodeName(n.num)} no contestó; la clave se renovará cuando se vuelva a oír.`);
+  }
 
   // Favoritos: se guardan en la propia radio (igual que en la app oficial).
   async toggleFav(n) {
