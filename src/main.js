@@ -1772,12 +1772,13 @@ class Panel {
       if (m.status === "queued") div.classList.add("queued");
       const head = document.createElement("div");
       head.className = "meta";
-      const mark = m.mine ? ({ queued: " · 🕓 en cola (sale al reconectar)", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
+      const mark = m.mine ? ({ queued: " · 🕓 en cola (sale al reconectar)", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? `<span title="${esc(hopsTxt(m.hops))}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
-      const easyMark = m.mine ? ({ queued: " · 🕓 en cola", sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
+      // Básico también distingue «entregado» (✓✓: el otro lo confirmó) de «enviado» (✓: salió de tu radio).
+      const easyMark = m.mine ? ({ queued: " · 🕓 en cola", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓✓ entregado" : " · ✓ enviado", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "";
@@ -2804,7 +2805,7 @@ function showGuide() {
   ov.innerHTML = `<div class="bwBox trBox guide">
     <div style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">❓ Guía rápida</b><span style="flex:1"></span><button class="small gClose">✕</button></div>
     <h4>🔵 Conectar</h4><p>Enciende la radio, pulsa <b>Conectar mi radio</b> y elígela. Si pide PIN, sale en su pantalla (sin pantalla suele ser 123456). Con <b>➕ Añadir radio</b> puedes tener varias a la vez.</p>
-    <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados; <b>＋ Nuevo</b> empieza uno. ✓ = la radio lo envió; «entregado» = el otro lo recibió.</p>
+    <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados; <b>＋ Nuevo</b> empieza uno. ✓ = la radio lo envió; «✓✓ entregado» = el otro lo recibió.</p>
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
     <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
