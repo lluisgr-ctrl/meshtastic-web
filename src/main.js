@@ -4,6 +4,27 @@ import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
 import { TransportHTTP } from "@meshtastic/transport-http";
+
+// WiFi: la librería da la radio por perdida en cuanto UNA escritura o lectura tarda más de 4-7 s (y @meshtastic/core
+// vacía la cola de envíos). Solo se avisa si la radio lleva 45 s sin contestar. Si fallaron LECTURAS (la radio se
+// ha reiniciado, p. ej. al grabarla o cambiar Ajustes › Conexion) al volver se llama a t.onBack: la radio reiniciada
+// acepta lo que se le manda pero no devuelve nada hasta que se le vuelve a pedir la configuración («enviando…» eterno).
+function tameHttp(t) {
+  const emit = t.emitStatus.bind(t);
+  let since = 0, readFail = false;
+  t.emitStatus = (next, reason) => {
+    if (next === 2 && !t.closingByUser) {
+      if (!since) since = Date.now();
+      if (String(reason || "").startsWith("read")) readFail = true;
+      if (Date.now() - since < 45e3) return;
+    } else {
+      if (since && next === 5 && readFail) t.onBack?.();
+      since = 0; readFail = false;
+    }
+    emit(next, reason);
+  };
+  return t;
+}
 import { DemoTransport } from "./demo-transport.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
@@ -475,10 +496,13 @@ class Panel {
         const addr = (this.q(".wifiIp").value || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
         if (!addr) return this.toast("Escribe la IP de la radio (sale en su pantalla o en tu router)");
         // En la web publicada (https) el navegador no deja hablar con http://IP: solo la APK o la app abierta desde http.
-        if (!isNative && location.protocol === "https:") return this.toast("Por WiFi solo se puede desde la APK (el navegador bloquea las conexiones http desde una web https).");
+        // PC: Chrome/Edge 142+ dejan llamar a una IP de casa (192.168.x.x) desde una web https si el usuario
+        // acepta el permiso «acceder a dispositivos de tu red local». Con un nombre (no IP) lo bloquearían.
+        if (!isNative && location.protocol === "https:" && !/^(\d+\.){3}\d+(:\d+)?$/.test(addr)) return this.toast("Desde el navegador escribe la IP en números (192.168.1.50), no un nombre.");
         localStorage.setItem("mesh.wifiIp", addr);
         this.toast("Conectando por WiFi con " + addr + "…");
-        transport = await Promise.race([TransportHTTP.create(addr, false), new Promise((_, rej) => setTimeout(() => rej(new Error("la radio no contesta en " + addr + " (¿WiFi encendida y en la misma red?)")), 8000))]);
+        transport = await Promise.race([TransportHTTP.create(addr, false), new Promise((_, rej) => setTimeout(() => rej(new Error("la radio no contesta en " + addr + (isNative ? " (¿WiFi encendida y en la misma red?)" : " (¿WiFi encendida y en la misma red? Si el navegador pregunta por tu red local, pulsa Permitir)"))), 8000))]);
+        tameHttp(transport);
         this.last = { kind, addr };
       }
       else { transport = new DemoTransport(); this.last = { kind, n: transport.n }; }
@@ -486,7 +510,8 @@ class Panel {
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
       const hint = /GATT|connect|Connection|NetworkError/i.test(`${e?.name} ${e?.message}`) ? " · ¿Está conectada al móvil u otro equipo? Solo admite uno a la vez." : "";
-      this.toast("No se pudo conectar: " + (e?.message || e) + hint);
+      const wifiHint = kind === "wifi" && !isNative ? " · En el PC hace falta Chrome o Edge recientes y aceptar el permiso de «red local» (candado junto a la dirección › Configuración del sitio)." : "";
+      this.toast("No se pudo conectar: " + (e?.message || e) + hint + wifiHint);
       this.addLog("Error de conexión: " + (e?.message || e));
     }
   }
@@ -498,6 +523,11 @@ class Panel {
     const keep = { convs: this.state.convs, current: this.state.current, log: this.state.log, tab: this.state.tab };
     this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
     const s = this.state, ev = d.events;
+    if (kind === "wifi") transport.onBack = () => {
+      if (this.state !== s) return;
+      this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
+      d.configure().catch(() => {});
+    };
 
     ev.onDeviceStatus.subscribe((st) => {
       if (this.state !== s) return;
@@ -723,7 +753,7 @@ class Panel {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
       else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
-      else if (L.kind === "wifi") t = await TransportHTTP.create(L.addr, false);
+      else if (L.kind === "wifi") t = tameHttp(await TransportHTTP.create(L.addr, false));
       else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
       this.toast("Reconectando con la misma radio…");
