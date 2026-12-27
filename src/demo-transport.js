@@ -46,6 +46,16 @@ export class DemoTransport {
         if ([3, 67, 70].includes(p.payloadVariant.value.portnum) && p.to !== 0x0abc0001) setTimeout(() => this._reply(p), 1600);
       }
       if (p.payloadVariant.case === "decoded" && p.to === this.myNum && p.payloadVariant.value.portnum === 6) setTimeout(() => this._localAdmin(p), 300);
+      // Demo: filtro de casa (PRIVATE_APP «HOMEF…» a la propia radio), como el firmware propio.
+      if (p.payloadVariant.case === "decoded" && p.to === this.myNum && p.payloadVariant.value.portnum === 256) {
+        const q = new TextDecoder().decode(p.payloadVariant.value.payload);
+        const m = /^HOMEF=(\d),([0-9a-f]+),(-?\d+)/i.exec(q);
+        if (m) this._hf = { on: +m[1], home: m[2].padStart(8, "0"), cut: +m[3] };
+        const h = this._hf || { on: 0, home: "00000000", cut: -7 };
+        if (q.startsWith("HOMEF")) setTimeout(() => this._emit({ payloadVariant: { case: "packet", value: { from: this.myNum, to: this.myNum, id: rand(), channel: 0,
+          payloadVariant: { case: "decoded", value: { portnum: 256, payload: new TextEncoder().encode(`HOMEF:${h.on},${h.home},${h.cut},${h.on},3,42`) } } } } }), 300);
+        return;
+      }
       setTimeout(() => this._ack(p), 700 + Math.random() * 800);
       // Demo: alguien reacciona 👍 a los textos que mandas (como la app oficial: emoji=1 + replyId).
       const d = p.payloadVariant.case === "decoded" ? p.payloadVariant.value : null;

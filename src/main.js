@@ -164,6 +164,17 @@ class Panel {
       upd(); setInterval(upd, 10000);
       this.q(".carTestBtn").onclick = () => { carTest(); this.toast("🚗 Aviso de prueba enviado"); setTimeout(upd, 500); };
     }
+    // 🏠 Filtro de casa (Radio): se guarda en la radio, que lo aplica sola (firmware propio).
+    { const g = this.q(".homeGrp"); if (g) {
+      const cut = this.q(".hfCut"); for (let v = -3; v >= -12; v--) cut.add(new Option(v + " dB", v)); cut.value = "-7";
+      g.addEventListener("toggle", () => { if (g.open) { this.fillHomeSel(); if (this.state.status === 7) this.homeAsk("HOMEF?"); } });
+      this.q(".hfRead").onclick = () => this.homeAsk("HOMEF?");
+      this.q(".hfSave").onclick = () => {
+        const on = this.q(".hfOn").checked, h = this.q(".hfHome").value;
+        if (on && !h) return this.toast("Elige el nodo de casa");
+        this.homeAsk(`HOMEF=${on ? 1 : 0},${h || "0"},${this.q(".hfCut").value}`);
+      };
+    } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
     this.q(".chatTitle").onclick = (e) => {
@@ -565,6 +576,9 @@ class Panel {
         s.pktMeta ||= new Map();
         s.pktMeta.set(p.id, { replyId: dv.replyId || 0, emoji: dv.emoji || 0 });
         if (s.pktMeta.size > 200) s.pktMeta.delete(s.pktMeta.keys().next().value);
+      }
+      if (dv?.portnum === Protobuf.Portnums.PortNum.PRIVATE_APP && p.from === s.myNum && p.to === s.myNum) {
+        const txt = new TextDecoder().decode(dv.payload); if (txt.startsWith("HOMEF:")) return this.onHomeReply(txt);
       }
       if (!p.from || p.from === s.myNum) return this.renderSoon();
       s.rxInfo ||= new Map();
@@ -2412,6 +2426,44 @@ class Panel {
 
   // Mi ficha de usuario CON mi clave pública: sin la clave, el otro nodo no puede cifrarme privados
   // (y las bases MeshTerminal no contestan a quien no tiene clave).
+  // 🏠 Filtro de casa: lista de nodos para elegir el de casa (favoritos primero).
+  fillHomeSel() {
+    const s = this.state, sel = this.q(".hfHome"); if (!sel) return;
+    const keep = sel.value || (s.homeF?.home || "");
+    const ns = [...s.nodes.values()].filter((n) => n.num && n.num !== s.myNum)
+      .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || this.nodeName(a.num).localeCompare(this.nodeName(b.num)));
+    sel.innerHTML = "";
+    sel.add(new Option("— elige —", ""));
+    for (const n of ns) sel.add(new Option((n.fav ? "⭐ " : "") + this.nodeName(n.num) + (n.longName ? " · " + n.longName : ""), n.num.toString(16).padStart(8, "0")));
+    if (keep && ![...sel.options].some((o) => o.value === keep)) sel.add(new Option(keep, keep));
+    sel.value = keep;
+  }
+  homeAsk(text) {
+    const s = this.state, st = this.q(".hfSt");
+    if (s.status !== 7 || !s.myNum) { st.textContent = "Conecta la radio primero."; return; }
+    st.textContent = "Preguntando a la radio…";
+    s.homeAskT = Date.now();
+    const P = Protobuf, id = s.device.generateRandId();
+    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: new TextEncoder().encode(text), portnum: P.Portnums.PortNum.PRIVATE_APP } }, from: s.myNum, to: s.myNum, id, channel: 0 });
+    s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).catch(() => {});
+    const t0 = s.homeAskT;
+    setTimeout(() => { if (s.homeAskT === t0) { s.homeAskT = 0; st.textContent = "La radio no contesta: su firmware no tiene el filtro de casa (hace falta MeshOS 0.1.20, Wio RC5.17, M1 3.52 o Cardputer 1.2)."; } }, 8000);
+  }
+  onHomeReply(txt) {
+    const s = this.state, m = /^HOMEF:(\d),([0-9a-f]+),(-?\d+),(\d),(\d+),(-?\d+)/i.exec(txt); if (!m) return;
+    const was = s.homeAskT; s.homeAskT = 0;
+    const home = parseInt(m[2], 16) ? m[2].toLowerCase().padStart(8, "0") : "";
+    s.homeF = { on: m[1] === "1", home, cut: +m[3], active: m[4] === "1", dropped: +m[5], ago: +m[6] };
+    if (!this.q(".hfOn")) return;
+    this.q(".hfOn").checked = s.homeF.on; this.q(".hfCut").value = String(s.homeF.cut);
+    this.fillHomeSel(); this.q(".hfHome").value = home;
+    const hn = home ? this.nodeName(parseInt(home, 16)) : "—";
+    this.q(".hfSt").textContent = !s.homeF.on ? "Apagado: la radio no descarta nada."
+      : (s.homeF.active ? `🟢 En casa: oye bien a ${hn} (hace ${Math.max(0, s.homeF.ago)} s). Descarta lo débil que no pase por ${hn}.`
+        : `⚪ Fuera de casa: ${s.homeF.ago < 0 ? "aún no ha oído bien a " + hn : "no oye bien a " + hn + " desde hace " + Math.round(s.homeF.ago / 60) + " min"}, así que no descarta nada.`)
+        + ` Descartados desde que se encendió: ${s.homeF.dropped}.`;
+    if (was) this.addLog(`Filtro de casa: ${s.homeF.on ? "activado, nodo " + hn + ", corte " + s.homeF.cut + " dB" : "apagado"}`);
+  }
   myUserPb() {
     const s = this.state, P = Protobuf, me = s.nodes.get(s.myNum) || {};
     const pk = s.config?.security?.publicKey?.length ? s.config.security.publicKey : me.pk?.length ? me.pk : new Uint8Array();
