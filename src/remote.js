@@ -265,7 +265,7 @@ function render(ctx, keepForm = false) {
         <button data-cmd="nodedb">🧹<span>Borrar lista de nodos</span></button>
         <button data-cmd="shutdown" class="qdanger">⏻<span>Apagar</span></button>
       </div>
-      <div class="qset">${QSET.map((q, i) => `<div class="qrow"><span>${q.label}</span><select data-qsel="${i}"><option value="">⏳ leyendo del nodo…</option>${q.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="small primary" data-qset="${i}">Aplicar</button><small class="mut"></small></div>`).join("")}
+      <div class="qset">${QSET.map((q, i) => `<div class="qrow"><span>${q.label}</span><select data-qsel="${i}"><option value="">— sin leer —</option>${q.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="small" data-qread="${i}" title="Leer el valor actual del nodo">📥 Leer</button> <button class="small primary" data-qset="${i}">Aplicar</button><small class="mut"></small></div>`).join("")}
         <p class="note">Al aplicar, primero se lee la configuración actual del nodo y solo se cambia ese dato. Algunos cambios hacen que el nodo se reinicie.</p></div>
       <details class="rmore"><summary><b>Más comandos y configuración completa</b></summary>
       <div class="btns">
@@ -308,6 +308,7 @@ function render(ctx, keepForm = false) {
   });
   syncQset(el, r);
   el.querySelectorAll("[data-qsel]").forEach((x) => (x.onchange = () => { x.dataset.touched = "1"; syncQset(el, r); }));
+  el.querySelectorAll("[data-qread]").forEach((b) => (b.onclick = () => { const q = QSET[Number(b.dataset.qread)]; act(ctx, num, "Leer " + q.label.replace(/^\S+\s/, ""), () => readSection(ctx, num, q.kind, q.sec)); }));
   el.querySelectorAll("[data-qset]").forEach((b) => (b.onclick = () => quickSet(ctx, num, QSET[Number(b.dataset.qset)], el.querySelector(`[data-qsel="${b.dataset.qset}"]`).value)));
   el.querySelector(".rmore").open = !!ctx.remoteMoreOpen;
   el.querySelector(".rmore").ontoggle = (e) => (ctx.remoteMoreOpen = e.target.open);
@@ -367,7 +368,7 @@ function syncQset(el, r) {
     if (known && !sel.dataset.touched) sel.value = q.opts.some(([v]) => String(v) === String(cur)) ? String(cur) : "";
     if (known && sel.value === "" && !q.opts.some(([v]) => String(v) === String(cur))) sel.options[0].textContent = "Otro: " + curTxt;
     const changed = known && sel.value !== "" && sel.value !== String(cur);
-    btn.disabled = !known || !changed;
+    btn.disabled = sel.value === "" || (known && !changed);
     info.textContent = !known ? "sin leer" : changed ? "ahora: " + curTxt : "✓ es el actual";
     info.style.color = changed ? "var(--warn)" : "";
   });
