@@ -952,6 +952,7 @@ class Panel {
         ${row("Posición", n.lat ? `<a href="#" class="nsMapLink" title="Ver en el mapa de la app">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""} <a class="mut" target="_blank" rel="noopener" title="Abrir en OpenStreetMap (web)" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">↗</a>` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
         ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
+        ${row("Clave", n.pk?.length ? `<code title="Clave pública que guarda tu radio de este nodo (primeros caracteres). Compárala con la que guarda otra radio tuya.">${esc(b64s(n.pk).slice(0, 8))}…</code>` : '<span class="mut">sin clave guardada</span>')}
       </table>
       <div class="nsBtns"></div><div class="nsRes">${resHtml(n)}</div>`;
     const bt = box.querySelector(".nsBtns");
@@ -2150,6 +2151,7 @@ class Panel {
     sec("📟 Identidad", [
       ["Nombre", me ? `${me.longName || ""} (${me.shortName || ""})` : "—"],
       ["ID", s.myNum ? hexId(s.myNum) + " · nº " + s.myNum : "—"],
+      ["Mi clave", s.config?.security?.publicKey?.length ? b64s(s.config.security.publicKey).slice(0, 8) + "…" : undefined],
       ["Modelo", hw ? prettyHw(hw) : undefined],
       ["Firmware", s.firmware],
       ["Rol", roleName ? ROLES[roleName]?.[0] || roleName : undefined, roleName && ROLES[roleName]?.[1]],
@@ -2562,6 +2564,7 @@ function splitMsg(text) {
   return Array(99);
 }
 
+const b64s = (u8) => btoa(String.fromCharCode(...u8));
 function userFields(u) { const r = { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; if (u.publicKey?.length) r.pk = u.publicKey; return r; }
 // Rol del nodo: texto corto, explicación y clase de color.
 const ROLES = {
