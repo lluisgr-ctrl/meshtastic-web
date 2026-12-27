@@ -67,12 +67,14 @@ function openFavImport(ctx, { from, list }, fname) {
   const seen = new Set();
   const items = list.filter((f) => f.num !== s.myNum && !seen.has(f.num) && seen.add(f.num)).map((f) => {
     const n = s.nodes.get(f.num);
-    return { f, known: !!n, already: !!n?.fav };
+    // Clave distinta de la que guarda la radio: se importa para corregirla (clave vieja = privados con «fallo de cifrado»).
+    const keyDiff = !!(n && f.publicKey && n.pk?.length && b64(n.pk) !== f.publicKey);
+    return { f, known: !!n, already: !!n?.fav && !keyDiff, keyDiff };
   });
   document.querySelector(".bwOverlay")?.remove();
   const ov = document.createElement("div");
   ov.className = "bwOverlay";
-  const state = (it) => (it.already ? '<span class="q g">ya es favorito</span>' : it.known ? '<b class="q y">nuevo favorito</b>' : '<b class="q y">no está en la radio: se añade como contacto</b>');
+  const state = (it) => (it.keyDiff ? '<b class="q y">🔑 clave distinta: se corrige</b>' : it.already ? '<span class="q g">ya es favorito</span>' : it.known ? '<b class="q y">nuevo favorito</b>' : '<b class="q y">no está en la radio: se añade como contacto</b>');
   ov.innerHTML = `<div class="bwBox"><button class="small bwClose" style="float:right">✕</button>
     <h3>⭐ Importar favoritos</h3>
     <p class="mut">${esc(fname)}${from ? ` · de <b>${esc(from.corto || from.nombre || from.nodo || "?")}</b>` : ""} · ${items.length} favoritos</p>
@@ -98,11 +100,11 @@ function openFavImport(ctx, { from, list }, fname) {
       try {
         // Si la radio no lo conoce (o le falta la clave), primero se añade como contacto, como hace el QR de contacto.
         const n = s.nodes.get(it.f.num);
-        if (!n || (!n.pk?.length && it.f.publicKey)) await send({ case: "addContact", value: contactOf(it.f) });
+        if (!n || it.keyDiff || (!n.pk?.length && it.f.publicKey)) await send({ case: "addContact", value: contactOf(it.f) });
         await send({ case: "setFavoriteNode", value: it.f.num });
         const node = ctx.getNode(it.f.num);
         Object.assign(node, { fav: true, longName: node.longName || it.f.longName, shortName: node.shortName || it.f.shortName, userId: node.userId || it.f.id, hwModel: node.hwModel || it.f.hwModel });
-        if (!node.pk?.length && it.f.publicKey) node.pk = unb64(it.f.publicKey);
+        if (it.f.publicKey && (it.keyDiff || !node.pk?.length)) node.pk = unb64(it.f.publicKey);
         res.push(true);
       } catch (e) { res.push(false); }
       await sleep(200);
