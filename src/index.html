@@ -212,6 +212,7 @@
   .bwOverlay { position:fixed; inset:0; z-index:3000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
   .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
   .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
+  .hfForm { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:6px 0; } .hfForm label { display:flex; gap:6px; align-items:center; } .hfSt { padding:4px 0 8px; }
   .xrow { display:flex; align-items:flex-start; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
   .xrow:first-of-type { border-top:0; }
   .xrow > button { flex:none; width:200px; text-align:left; }
@@ -766,6 +767,17 @@
       </details>
       <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>
         <div class="xrow"><button class="btnQr small primary">📷 Leer un QR</button><span>Escanea el QR de canales (o de un contacto) de la app oficial o de otra radio y eliges qué añadir.</span></div>
+      </details>
+      <details class="rgrp homeGrp"><summary>🏠 Filtro de casa</summary>
+        <p class="mut small xnote">Para cuando en casa la radio oye <b>muy débil</b> a un repetidor lejano y se pierden las respuestas. Mientras oiga bien a tu <b>nodo de casa</b> (p. ej. el del balcón), la radio descarta lo que le llega directo con señal por debajo del corte, y la red aprende a entregarle los mensajes a través del nodo de casa. <b>Fuera de casa</b> (15 min sin oírlo bien) no descarta nada. Los mensajes de canal nunca se descartan. Necesita firmware MeshOS 0.1.20, Wio RC5.17, M1 3.52 o Cardputer 1.2 (o posteriores).</p>
+        <div class="hfForm">
+          <label title="Enciende o apaga el filtro en esta radio. Apagado, la radio se comporta como siempre."><input type="checkbox" class="hfOn"> Activado</label>
+          <label title="El nodo que tienes en casa en buen sitio (balcón, tejado). Mientras se oiga bien, los mensajes para esta radio deben llegar a través de él.">Nodo de casa <select class="hfHome"></select></label>
+          <label title="Lo que llegue directo con señal (SNR) por debajo de este valor se descarta mientras estés en casa. Con SF7 el límite de lectura está en -7,5 dB.">Corte <select class="hfCut"></select></label>
+          <button class="small hfRead" title="Pregunta a la radio cómo tiene el filtro ahora">📥 Leer</button>
+          <button class="small primary hfSave" title="Guarda estos valores en la radio (no hace falta reiniciar)">💾 Guardar</button>
+        </div>
+        <div class="hfSt mut small">Sin leer.</div>
       </details>
       <details class="rgrp carGrp" open hidden><summary>🚗 Coche (Android Auto)</summary>
         <div class="xrow carRow" hidden><button class="small carTestBtn">🚗 Probar en el coche</button><span><b>Android Auto:</b> <span class="carSt">…</span> Manda un aviso de prueba: si lo oyes en el coche, los mensajes también llegarán.</span></div>
