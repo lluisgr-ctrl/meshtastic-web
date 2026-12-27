@@ -3,6 +3,7 @@ import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
+import { TransportHTTP } from "@meshtastic/transport-http";
 import { DemoTransport } from "./demo-transport.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
@@ -79,6 +80,8 @@ class Panel {
 
     this.q(".btnBle").onclick = () => this.connect("ble");
     this.q(".btnUsb").onclick = () => this.connect("usb");
+    { const ip = this.q(".wifiIp"); ip.value = localStorage.getItem("mesh.wifiIp") || "";
+      this.q(".btnWifi").onclick = () => this.connect("wifi"); }
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); setTimeout(updateKeepAlive, 500); };
     this.q(".btnReconn").onclick = () => this.reconnectNow();
@@ -466,6 +469,16 @@ class Panel {
         transport = await TransportWebSerial.createFromPort(port, Number(this.q(".baud").value) || 115200);
         this.last = { kind, port };
       }
+      else if (kind === "wifi") {
+        const addr = (this.q(".wifiIp").value || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        if (!addr) return this.toast("Escribe la IP de la radio (sale en su pantalla o en tu router)");
+        // En la web publicada (https) el navegador no deja hablar con http://IP: solo la APK o la app abierta desde http.
+        if (!isNative && location.protocol === "https:") return this.toast("Por WiFi solo se puede desde la APK (el navegador bloquea las conexiones http desde una web https).");
+        localStorage.setItem("mesh.wifiIp", addr);
+        this.toast("Conectando por WiFi con " + addr + "…");
+        transport = await Promise.race([TransportHTTP.create(addr, false), new Promise((_, rej) => setTimeout(() => rej(new Error("la radio no contesta en " + addr + " (¿WiFi encendida y en la misma red?)")), 8000))]);
+        this.last = { kind, addr };
+      }
       else { transport = new DemoTransport(); this.last = { kind, n: transport.n }; }
       this.attach(transport, kind);
     } catch (e) {
@@ -703,6 +716,7 @@ class Panel {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
       else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
+      else if (L.kind === "wifi") t = await TransportHTTP.create(L.addr, false);
       else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
       this.toast("Reconectando con la misma radio…");

@@ -556,6 +556,7 @@
   body.easy .nodebar select, body.easy .nodebar .nodeRefresh, body.easy .nodebar .nfBtn, body.easy .nodebar .nodeShown, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
   body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle .me + span { display:none !important; }
   body.easy .panel { font-size:17px; }
+  .wifiBox { display:inline-flex; gap:6px; align-items:center; } .wifiBox input { width:12em; }
   body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }
   body.easy .connect { justify-content:center; }
   body.easy .tabs button { font-size:12px; } body.easy .tabs button i { font-size:23px; }
@@ -677,6 +678,7 @@
       <div class="connect">
         <button class="btnBle primary big">🔵 <span class="noeasy">Bluetooth</span><span class="onlyeasy">Conectar mi radio</span></button>
         <button class="btnUsb big">🔌 USB</button>
+        <span class="wifiBox" title="Radio con WiFi (Heltec, T-Beam…) en la misma red que este móvil u ordenador. La dirección IP sale en la pantalla de la radio o en tu router."><input class="wifiIp" placeholder="IP de la radio (192.168.1.50)" inputmode="decimal" size="16"><button class="btnWifi big">📶 WiFi</button></span>
         <label class="adv mut">Baudios
           <select class="baud"><option>115200</option><option>921600</option><option>57600</option><option>38400</option><option>9600</option></select>
         </label>
