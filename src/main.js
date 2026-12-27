@@ -3140,8 +3140,13 @@ if (isNative) {
 
 // Tocar el logo enseña la versión (en el móvil no cabe en la cabecera).
 document.querySelector("header.top h1")?.addEventListener("click", () => {
+  // Aviso propio, fijo en la pantalla: el de la radio 0 no se ve si en el móvil está abierta otra radio,
+  // y alert() puede no salir en la APK.
   const v = document.querySelector("header.top h1 small")?.textContent || "";
-  (app.panels[0]?.toast ? app.panels[0].toast("MeshOS " + v) : alert("MeshOS " + v));
+  let el = document.querySelector(".verToast");
+  if (!el) { el = document.createElement("div"); el.className = "toast verToast"; document.body.append(el); }
+  el.textContent = "MeshOS " + v; el.hidden = false;
+  clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 3500);
 });
 
 function fitHeight() {
