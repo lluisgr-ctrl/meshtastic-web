@@ -256,6 +256,7 @@ function render(ctx, keepForm = false) {
         <button data-q="pos">📍<span>Pedir posición</span></button>
         <button data-q="button" title="Configura un pulsador en la radio que obedece para enviar un aviso">🔘<span>Botón de aviso</span></button>
         <button data-q="bat" title="Pide a la radio que obedece su batería, voltaje y uso del canal">🔋<span>Batería</span></button>
+        <button data-cmd="fav" title="La radio que obedece marca un nodo como favorito (las bases MeshTerminal solo obedecen órdenes de sus favoritos)">⭐<span>Favorito…</span></button>
         <button data-q="mute">🔕<span>Silenciar sonido</span></button>
         <button data-q="name">🏷️<span>Cambiar nombre</span></button>
         <button data-cmd="reboot">🔄<span>Reiniciar</span></button>
@@ -501,6 +502,14 @@ function command(ctx, num, cmd) {
     nodedb: ["Borrar lista de nodos", () => send(ctx, num, "nodedbReset", 1, { session: true }), `¿Borrar la lista de nodos de ${name}?`],
     factory: ["Restablecer configuración", () => send(ctx, num, "factoryResetConfig", 1, { session: true }), `¿Restablecer TODA la configuración de ${name}? Perderá canales y claves, y podrías perder el acceso remoto.`, true],
   }[cmd];
+  if (cmd === "fav") {
+    const q = prompt(`¿Qué nodo debe ser favorito de ${name}? Escribe su nombre corto o su ID (!xxxxxxxx):`);
+    if (!q) return;
+    const t = q.trim().toLowerCase().replace(/^!/, "");
+    const hit = [...ctx.state.nodes.values()].find((n) => (n.shortName || "").toLowerCase() === t || ctx.hexId(n.num).toLowerCase().replace(/^!/, "") === t || (n.longName || "").toLowerCase() === t);
+    if (!hit) return ctx.toast("No encuentro ese nodo en mi lista");
+    return act(ctx, num, `${ctx.nodeName(hit.num)} favorito de ${name}`, () => send(ctx, num, "setFavoriteNode", hit.num, { session: true }));
+  }
   if (cmd === "forget") {
     const q = prompt(`¿Qué nodo debe olvidar ${name}? Escribe su nombre corto o su ID (!xxxxxxxx):`);
     if (!q) return;
