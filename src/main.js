@@ -2422,8 +2422,7 @@ class Panel {
   // sin confirmación se perdía por el camino y la base, sin nuestra clave, no contestaba.
   async sendMyInfo(to) {
     const s = this.state, P = Protobuf;
-    s.infoSent ||= new Map();
-    if (Date.now() - (s.infoSent.get(to) || 0) < 10 * 60e3) return;
+    // Siempre, antes de cada orden: si la base acaba de olvidarnos (Remoto › Olvidar), necesita la ficha otra vez.
     const id = s.device.generateRandId();
     const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id, wantAck: true, channel: 0 });
     this.toast(`Mandando mi ficha a ${this.nodeName(to)} antes de la orden…`);
@@ -2432,7 +2431,6 @@ class Panel {
       s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).then(() => true, () => false),
       new Promise((r) => setTimeout(() => r(false), 25e3)),
     ]);
-    if (ok) s.infoSent.set(to, Date.now());
     this.addLog(ok ? `${this.nodeName(to)} confirmó mi ficha` : `${this.nodeName(to)} no confirmó mi ficha (mando la orden igualmente)`);
   }
 
