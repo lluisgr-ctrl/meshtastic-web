@@ -131,9 +131,12 @@
   }
   .status { font-size:12px; padding:2px 9px; border-radius:20px; background:#333; white-space:nowrap; }
   .status.ok { background:var(--acc2); } .status.busy { background:#7a5b0c; } .status.off { background:var(--chip2); }
-  .bar { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .bar { padding:6px 10px; border-bottom:1px solid var(--line); }
   .connect { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .connect .big { flex:1; min-width:130px; padding:12px; }
+  .connect .big { flex:1; min-width:110px; padding:8px 10px; }
+  .connect [hidden], body .connect .noBaud, body.advanced .connect .noBaud { display:none !important; }
+  .connectBox .support:empty { display:none; } .connectBox .support { margin:4px 0; font-size:13px; }
+  .connectBox .btnDemo { font-size:13px; padding:2px 0; }
   .support { color:var(--warn); font-size:13px; margin:8px 0 0; } .support:empty { display:none; }
   .linkbtn { background:none; border:0; color:var(--mut); text-decoration:underline; padding:4px; }
   /* Navegación: raíl de iconos a la izquierda (PC) y barra abajo (móvil). */
@@ -556,7 +559,7 @@
   body.easy .nodebar select, body.easy .nodebar .nodeRefresh, body.easy .nodebar .nfBtn, body.easy .nodebar .nodeShown, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
   body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle .me + span { display:none !important; }
   body.easy .panel { font-size:17px; }
-  .wifiBox { display:inline-flex; gap:6px; align-items:center; } .wifiBox input { width:12em; }
+  .wifiBox { display:inline-flex; gap:6px; align-items:center; flex:1; min-width:200px; } .wifiBox input { width:0; flex:1; min-width:7em; } .wifiBox .big { flex:none; min-width:0; }
   body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }
   body.easy .connect { justify-content:center; }
   body.easy .tabs button { font-size:12px; } body.easy .tabs button i { font-size:23px; }
@@ -678,7 +681,7 @@
       <div class="connect">
         <button class="btnBle primary big">🔵 <span class="noeasy">Bluetooth</span><span class="onlyeasy">Conectar mi radio</span></button>
         <button class="btnUsb big">🔌 USB</button>
-        <span class="wifiBox" title="Radio con WiFi (Heltec, T-Beam…) en la misma red que este móvil u ordenador. La dirección IP sale en la pantalla de la radio o en tu router."><input class="wifiIp" placeholder="IP de la radio (192.168.1.50)" inputmode="decimal" size="16"><button class="btnWifi big">📶 WiFi</button></span>
+        <span class="wifiBox" title="Radio con WiFi (Heltec, T-Beam…) en la misma red que este móvil u ordenador. La dirección IP sale en la pantalla de la radio o en tu router."><input class="wifiIp" placeholder="IP (192.168.1.50)" inputmode="decimal" size="16"><button class="btnWifi big">📶 WiFi</button></span>
         <label class="adv mut">Baudios
           <select class="baud"><option>115200</option><option>921600</option><option>57600</option><option>38400</option><option>9600</option></select>
         </label>
