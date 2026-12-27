@@ -603,6 +603,7 @@
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:var(--btn); border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
   .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:3500; max-width:90%; text-align:center; }
+  body .verToast { position:fixed; top:56px; bottom:auto !important; height:auto; z-index:9000; }
   @media (max-width:640px) { .toast { width:max-content; max-width:calc(100% - 24px); font-size:14px; padding:7px 14px; border-radius:12px; bottom:76px; box-shadow:0 4px 14px #0009; } }
   .panel .leaflet-container { background:var(--deep); }
 
