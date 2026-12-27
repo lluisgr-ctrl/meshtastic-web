@@ -1298,7 +1298,7 @@ class Panel {
     const channel = type === "ch" ? Number(val) : 0;
     // Órdenes a bases (/test, /bat…): la base solo contesta si guarda nuestra clave pública. Antes de la orden
     // le mandamos nuestra ficha (NODEINFO, sin pedir respuesta), como mucho una vez cada 30 min por nodo.
-    if (type === "dm" && !emoji && text.startsWith("/")) this.sendMyInfo(dest);
+    if (type === "dm" && !emoji && text.startsWith("/")) await this.sendMyInfo(dest);
     try {
       const pid = s.device.sendText(text, dest, true, channel, replyId, emoji);
       const last = (s.convs[key] || []).filter((x) => x.mine).pop();
@@ -2416,14 +2416,22 @@ class Panel {
     return create(P.Mesh.UserSchema, { id: me.userId || hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0, role: me.role || 0, publicKey: pk });
   }
 
-  sendMyInfo(to, force) {
+  // Se manda CON confirmación (wantAck) y se espera a que el nodo la confirme (máx. 25 s) antes de la orden:
+  // sin confirmación se perdía por el camino y la base, sin nuestra clave, no contestaba.
+  async sendMyInfo(to) {
     const s = this.state, P = Protobuf;
     s.infoSent ||= new Map();
-    if (!force && Date.now() - (s.infoSent.get(to) || 0) < 30 * 60e3) return;
-    s.infoSent.set(to, Date.now());
-    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id: s.device.generateRandId(), channel: 0 });
-    s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } }))).catch(() => {});
+    if (Date.now() - (s.infoSent.get(to) || 0) < 10 * 60e3) return;
+    const id = s.device.generateRandId();
+    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id, wantAck: true, channel: 0 });
+    this.toast(`Mandando mi ficha a ${this.nodeName(to)} antes de la orden…`);
     this.addLog(`Mi ficha (con mi clave) enviada a ${this.nodeName(to)}`);
+    const ok = await Promise.race([
+      s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).then(() => true, () => false),
+      new Promise((r) => setTimeout(() => r(false), 25e3)),
+    ]);
+    if (ok) s.infoSent.set(to, Date.now());
+    this.addLog(ok ? `${this.nodeName(to)} confirmó mi ficha` : `${this.nodeName(to)} no confirmó mi ficha (mando la orden igualmente)`);
   }
 
   // Clave vieja: la radio no sustituye la clave pública guardada de un nodo, así que los privados
