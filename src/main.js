@@ -71,9 +71,11 @@ class Panel {
     const hasBle = !!navigator.bluetooth, hasSerial = !!navigator.serial;
     this.q(".btnBle").disabled = !hasBle;
     this.q(".btnUsb").disabled = !hasSerial;
+    // En la APK no hay USB: fuera el botón, los baudios y el aviso (la zona de conectar ocupaba media pantalla).
+    if (isNative) { this.q(".btnUsb").hidden = true; this.q(".baud").closest("label").classList.add("noBaud"); }
     const warn = [];
     if (!hasBle) warn.push("Bluetooth");
-    if (!hasSerial) warn.push("USB");
+    if (!hasSerial && !isNative) warn.push("USB");
     let msg = warn.length ? `Este navegador no permite ${warn.join(" ni ")}. Usa Chrome o Edge (en Android, Chrome sirve para Bluetooth). En iPhone no funciona.` : "";
     if (!window.isSecureContext) msg += " Abre la app desde https:// o localhost para que funcione la conexión.";
     this.q(".support").textContent = msg;
@@ -499,6 +501,10 @@ class Panel {
 
     ev.onDeviceStatus.subscribe((st) => {
       if (this.state !== s) return;
+      // WiFi: un PUT o GET que tarda más de la cuenta hace que la librería avise de «desconectada», pero sigue
+      // preguntando a la radio y vuelve sola. Si no lo ha pedido el usuario, se ignora (antes se perdía la radio).
+      if (st === 2 && kind === "wifi" && !this._wifiClosing) { this.addLog("WiFi: respuesta lenta de la radio, se sigue intentando"); return; }
+      if (st === 5 && kind === "wifi" && s.status >= 5) return;
       // La librería a veces vuelve a "enlazando" (5) estando ya lista: si la conexión sigue viva, se ignora.
       if (st === 5 && s.status === 7 && s.transport) { this.addLog("Aviso de reconexión del enlace ignorado (la radio sigue lista)"); setTimeout(() => this.state === s && s.status === 7 && d.updateDeviceStatus(7), 0); return; }
       s.status = st;
@@ -689,6 +695,7 @@ class Panel {
     clearTimeout(this.reconnTimer);
     const s = this.state;
     if (!s.device) return;
+    this._wifiClosing = true; setTimeout(() => (this._wifiClosing = false), 3000);
     try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
     s.device = null; s.transport = null; s.status = 2;
     this.renderAll();
