@@ -2239,7 +2239,11 @@ class Panel {
     const field = { ping: "ping", trace: "trace", pos: "posq", bat: "batq" }[kind];
     if (n[field]?.pending) return;
     let bytes, port;
-    if (kind === "ping") {
+    // Ping normal = petición de traceroute: todo nodo la contesta siempre (la ficha NODEINFO solo se contesta
+    // una vez cada pocos minutos y las bases lejanas parecían «no responder»). Con opts.info se manda la ficha
+    // (intercambio de claves, lo usa Renovar clave).
+    if (kind === "ping" && !opts.info) [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
+    else if (kind === "ping") {
       const me = s.nodes.get(s.myNum) || {};
       const user = s.myUser || create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0 });
       [bytes, port] = [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP];
@@ -2413,7 +2417,7 @@ class Panel {
     try { await s.device.removeNodeByNum(n.num); } catch { return this.toast("La radio no confirmó"); }
     this.toast("Clave olvidada: le pido la nueva…");
     await new Promise((r) => setTimeout(r, 1500));
-    n.ping = null; this.probe(n, "ping");
+    n.ping = null; this.probe(n, "ping", { info: true });
     const t0 = Date.now();
     while (n.ping?.pending && Date.now() - t0 < 80e3) await new Promise((r) => setTimeout(r, 1000));
     const nn = s.nodes.get(n.num) || n;
