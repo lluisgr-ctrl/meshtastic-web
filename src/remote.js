@@ -354,6 +354,10 @@ const QSET = [
     cur: (r) => r.config.device?.buzzerMode, set: (c, v) => (c.buzzerMode = Number(v)) },
   { label: "📴 Emisión (TX)", help: "lora.txEnabled", kind: "cfg", sec: "lora", warn: "⚠️ Con la emisión apagada el nodo ya NO podrá contestarte: perderás el control remoto y solo se podrá volver a activar desde el propio nodo (su app, USB o pantalla). Úsalo solo si hay alguien allí, p. ej. para cambiar la antena. La radio se reiniciará.",
     opts: [["1", "Activada (normal)"], ["0", "Apagada (solo escucha)"]], cur: (r) => (r.config.lora ? (r.config.lora.txEnabled === false ? "0" : "1") : undefined), set: (c, v) => (c.txEnabled = v === "1") },
+  { label: "📶 WiFi", help: "network.wifiEnabled", kind: "cfg", sec: "network", warn: "La radio se reiniciará. En ESP32 (Heltec, T-Deck) con la WiFi encendida el Bluetooth se apaga. Necesita tener guardados el nombre y la clave de la red (Configuración › Red).",
+    opts: [["1", "Encendida"], ["0", "Apagada"]], cur: (r) => (r.config.network ? (r.config.network.wifiEnabled ? "1" : "0") : undefined), set: (c, v) => (c.wifiEnabled = v === "1") },
+  { label: "🔵 Bluetooth", help: "bluetooth.enabled", kind: "cfg", sec: "bluetooth", warn: "La radio se reiniciará. Apagado, nadie podrá conectarle el móvil hasta volver a encenderlo (por Remoto o por cable).",
+    opts: [["1", "Encendido"], ["0", "Apagado"]], cur: (r) => (r.config.bluetooth ? (r.config.bluetooth.enabled ? "1" : "0") : undefined), set: (c, v) => (c.enabled = v === "1") },
   { label: "📊 Enviar telemetría cada", help: "telemetry.deviceUpdateInterval", kind: "mod", sec: "telemetry",
     opts: iv, cur: (r) => r.module.telemetry?.deviceUpdateInterval, set: (c, v) => (c.deviceUpdateInterval = Number(v)) },
 ];
