@@ -215,8 +215,8 @@ export function openRemote(ctx, num) {
   ctx.remoteNum = num;
   ctx.remoteSel ||= "owner";
   render(ctx);
-  const r = rstate(ctx, num);
-  if (!r.autoRead) { r.autoRead = true; quick(ctx, num, "status"); }
+  // Ya no lee el estado sola al abrir (luis: bloqueaba las órdenes que se mandaban en ese momento).
+  // Para leerlo: botón 🔎 Estado.
 }
 
 function refresh(ctx, num) { if (ctx.remoteNum === num) render(ctx, true); }
