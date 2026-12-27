@@ -1296,6 +1296,9 @@ class Panel {
     const [type, val] = key.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
+    // Órdenes a bases (/test, /bat…): la base solo contesta si guarda nuestra clave pública. Antes de la orden
+    // le mandamos nuestra ficha (NODEINFO, sin pedir respuesta), como mucho una vez cada 30 min por nodo.
+    if (type === "dm" && !emoji && text.startsWith("/")) this.sendMyInfo(dest);
     try {
       const pid = s.device.sendText(text, dest, true, channel, replyId, emoji);
       const last = (s.convs[key] || []).filter((x) => x.mine).pop();
@@ -2244,9 +2247,7 @@ class Panel {
     // (intercambio de claves, lo usa Renovar clave).
     if (kind === "ping" && !opts.info) [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
     else if (kind === "ping") {
-      const me = s.nodes.get(s.myNum) || {};
-      const user = s.myUser || create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0 });
-      [bytes, port] = [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP];
+      [bytes, port] = [toBinary(P.Mesh.UserSchema, this.myUserPb()), P.Portnums.PortNum.NODEINFO_APP];
     } else if (kind === "trace") [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
     else if (kind === "bat") [bytes, port] = [toBinary(P.Telemetry.TelemetrySchema, create(P.Telemetry.TelemetrySchema, { variant: { case: "deviceMetrics", value: {} } })), P.Portnums.PortNum.TELEMETRY_APP];
     else [bytes, port] = [new Uint8Array(), P.Portnums.PortNum.POSITION_APP];
@@ -2406,6 +2407,24 @@ class Panel {
     try { localStorage.setItem("mesh.pings." + s.myNum, JSON.stringify(out)); } catch {}
   }
 
+
+  // Mi ficha de usuario CON mi clave pública: sin la clave, el otro nodo no puede cifrarme privados
+  // (y las bases MeshTerminal no contestan a quien no tiene clave).
+  myUserPb() {
+    const s = this.state, P = Protobuf, me = s.nodes.get(s.myNum) || {};
+    const pk = s.config?.security?.publicKey?.length ? s.config.security.publicKey : me.pk?.length ? me.pk : new Uint8Array();
+    return create(P.Mesh.UserSchema, { id: me.userId || hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0, role: me.role || 0, publicKey: pk });
+  }
+
+  sendMyInfo(to, force) {
+    const s = this.state, P = Protobuf;
+    s.infoSent ||= new Map();
+    if (!force && Date.now() - (s.infoSent.get(to) || 0) < 30 * 60e3) return;
+    s.infoSent.set(to, Date.now());
+    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id: s.device.generateRandId(), channel: 0 });
+    s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } }))).catch(() => {});
+    this.addLog(`Mi ficha (con mi clave) enviada a ${this.nodeName(to)}`);
+  }
 
   // Clave vieja: la radio no sustituye la clave pública guardada de un nodo, así que los privados
   // no se pueden descifrar (el ping sí va, sin cifrar). Olvidarlo y pedir su ficha de nuevo; si era favorito, se repone.
