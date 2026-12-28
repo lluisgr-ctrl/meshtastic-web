@@ -124,8 +124,10 @@ export class MqttBridge {
   stop() { this.stopped = true; clearTimeout(this.rt); this.client?.stop(); this.client = null; this.set("off"); }
   // De la radio al servidor.
   fromRadio(msg) {
+    this.fromRadioN = (this.fromRadioN || 0) + 1;
+    if (this.fromRadioN <= 3) this.ctx.addLog("🌐 La radio pasa a la app para internet: " + msg.topic);
     const data = msg.payloadVariant?.case === "data" ? msg.payloadVariant.value : msg.payloadVariant?.case === "text" ? enc.encode(msg.payloadVariant.value) : null;
-    if (!data || !this.client?.publish(msg.topic, data, !!msg.retained)) return;
+    if (!data || !this.client?.publish(msg.topic, data, !!msg.retained)) { this.lost = (this.lost || 0) + 1; return; }
     this.sent++;
   }
   // Del servidor a la radio.

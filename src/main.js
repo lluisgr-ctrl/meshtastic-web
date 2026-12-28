@@ -2490,6 +2490,7 @@ class Panel {
   // (y las bases MeshTerminal no contestan a quien no tiene clave).
   // 🏠 Filtro de casa: lista de nodos para elegir el de casa (favoritos primero).
   // 🌐 Internet por el móvil (MQTT client proxy): la radio llega al servidor MQTT a través de la app.
+  netUplinkList() { return [...(this.state.channelsRaw?.values?.() || [])].filter((c) => c.role && c.settings?.uplinkEnabled).map((c) => c.settings.name || (c.index === 0 ? "principal" : "canal " + c.index)).join(", "); }
   netUplinkOk() { for (const c of this.state.channelsRaw?.values?.() || []) if (c.role && c.settings?.uplinkEnabled) return true; return false; }
   netProxyOn() { const m = this.state.moduleConfig?.mqtt; return !!(m?.enabled && m?.proxyToClientEnabled); }
   syncNetProxy() {
@@ -2506,7 +2507,7 @@ class Panel {
       : s.status !== 7 ? "Conecta la radio."
       : !b ? (this.netProxyOn() ? "Activado en la radio." : "Apagado.")
       : !this.netUplinkOk() ? "⚠️ La radio no tiene la subida activada en ningún canal, así que no manda nada a internet. Pulsa «Activado» otra vez (apágalo y enciéndelo) para corregirlo."
-      : ({ on: `✅ Funcionando · ${b.sent} enviados a internet, ${b.recv} recibidos`, connecting: "⏳ Conectando con el servidor…", retry: "⚠️ Sin internet, reintentando… " + (b.why || ""), error: "❌ " + b.why }[b.state] || "");
+      : ({ on: `✅ Funcionando · ${b.sent} enviados a internet, ${b.recv} recibidos · la radio ha pasado ${b.fromRadioN || 0} para subir${b.lost ? ` (${b.lost} sin poder subir)` : ""} · subida en: ${this.netUplinkList() || "ningún canal"}`, connecting: "⏳ Conectando con el servidor…", retry: "⚠️ Sin internet, reintentando… " + (b.why || ""), error: "❌ " + b.why }[b.state] || "");
   }
   async setNetProxy(on) {
     const s = this.state, P = Protobuf;
