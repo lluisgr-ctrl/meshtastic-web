@@ -64,6 +64,9 @@
         </provider>
     </application>
 
+    <!-- Radio por cable USB (OTG); los móviles sin OTG también pueden instalar la app. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths: ["src/**", "android/**", "pwa/**", "scripts/**", "package.json", "package-lock.json", "capacitor.config.json", ".github/workflows/apk.yml"]
   workflow_dispatch:
+    inputs:
+      solo_compilar:
+        description: "Compilar sin tocar la release apk-prueba (la APK queda en los artefactos)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -55,7 +60,7 @@ jobs:
           gh release delete apk --yes --cleanup-tag || true
           gh release create apk MeshLoRa.apk --title "App Android $APK_NAME" --notes "App Android de Mesh LoRa ($APK_NAME, compilación ${{ github.run_number }}). Descarga MeshLoRa.apk en el móvil e instálala."
       - name: Publicar prueba (ramas que no son main)
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' && !inputs.solo_compilar
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

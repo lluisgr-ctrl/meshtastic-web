@@ -77,6 +77,43 @@ if (isNative) {
   };
   try { Object.defineProperty(navigator, "bluetooth", { value: bluetooth, configurable: true }); } catch { navigator.bluetooth = bluetooth; }
 
+  // USB: imita la parte de navigator.serial que usa TransportWebSerial, encima de UsbSerialPlugin.java.
+  const Usb = registerPlugin("UsbSerial");
+  const serial = new Emitter(), open = new Map();
+  let nextId = 1;
+  const usbError = (e) => (e?.code === "CANCELLED" ? new DOMException("cancelado", "NotFoundError")
+    : new Error(e?.code === "NO_DEVICE" ? "no veo ninguna radio en el USB. Usa un cable de datos y, si tu móvil lo pide, activa OTG en sus Ajustes" : e?.message || String(e)));
+  class UsbPort {
+    constructor(dev) { this.dev = dev; this.id = 0; this.readable = this.writable = null; }
+    present() { return Usb.present(this.dev).then((r) => !!r.present).catch(() => false); }
+    async open({ baudRate }) {
+      const id = nextId++;
+      let ctrl;
+      const readable = new ReadableStream({ start: (c) => { ctrl = c; } });
+      open.set(id, { port: this, ctrl });
+      try { await Usb.open({ ...this.dev, id, baudRate }); } catch (e) { open.delete(id); throw usbError(e); }
+      this.id = id;
+      this.readable = readable;
+      this.writable = new WritableStream({ write: (u8) => Usb.write({ id, data: btoa(String.fromCharCode(...u8)) }) });
+    }
+    async close() {
+      const id = this.id;
+      this.id = 0; this.readable = this.writable = null;
+      open.delete(id);
+      if (id) await Usb.close({ id });
+    }
+  }
+  Usb.addListener("usb", (ev) => {
+    const o = open.get(ev.id);
+    if (!o) return;
+    if (ev.type === "data") return o.ctrl.enqueue(Uint8Array.from(atob(ev.data), (c) => c.charCodeAt(0)));
+    open.delete(ev.id);
+    o.port.id = 0; o.port.readable = o.port.writable = null;
+    serial._emit("disconnect", { port: o.port });
+  }).catch?.(() => {});
+  serial.requestPort = async () => { try { return new UsbPort(await Usb.pick()); } catch (e) { throw usbError(e); } };
+  try { Object.defineProperty(navigator, "serial", { value: serial, configurable: true }); } catch { navigator.serial = serial; }
+
   // Notificaciones de mensajes nuevos.
   let perm = "default", nid = 1;
   LocalNotifications.checkPermissions().then((p) => (perm = p.display === "granted" ? "granted" : "default")).catch(() => {});

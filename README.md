@@ -1,6 +1,6 @@
 # Mesh LoRa: app web para radios Meshtastic
 
-App HTML de un solo archivo que se conecta a una radio Meshtastic por Bluetooth (Web Bluetooth) o USB (Web Serial).
+App HTML de un solo archivo que se conecta a una radio Meshtastic por Bluetooth (Web Bluetooth) o USB (Web Serial; en la app Android, con cable OTG y el plugin propio `UsbSerialPlugin`).
 
 ## Uso
 Abre `dist/meshtastic-web.html` en Chrome o Edge (escritorio o Android). En iPhone/Safari no funciona (Apple no soporta Web Bluetooth ni Web Serial).
