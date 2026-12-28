@@ -3,28 +3,6 @@ import { HW_MODELS } from "./hwmodels.js";
 import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
-import { TransportHTTP } from "@meshtastic/transport-http";
-
-// WiFi: la librería da la radio por perdida en cuanto UNA escritura o lectura tarda más de 4-7 s (y @meshtastic/core
-// vacía la cola de envíos). Solo se avisa si la radio lleva 45 s sin contestar. Si fallaron LECTURAS (la radio se
-// ha reiniciado, p. ej. al grabarla o cambiar Ajustes › Conexion) al volver se llama a t.onBack: la radio reiniciada
-// acepta lo que se le manda pero no devuelve nada hasta que se le vuelve a pedir la configuración («enviando…» eterno).
-function tameHttp(t) {
-  const emit = t.emitStatus.bind(t);
-  let since = 0, readFail = false;
-  t.emitStatus = (next, reason) => {
-    if (next === 2 && !t.closingByUser) {
-      if (!since) since = Date.now();
-      if (String(reason || "").startsWith("read")) readFail = true;
-      if (Date.now() - since < 45e3) return;
-    } else {
-      if (since && next === 5 && readFail) t.onBack?.();
-      since = 0; readFail = false;
-    }
-    emit(next, reason);
-  };
-  return t;
-}
 import { DemoTransport } from "./demo-transport.js";
 import { create, clone, toBinary, fromBinary } from "@bufbuild/protobuf";
 import * as Adv from "./advanced.js";
@@ -38,7 +16,6 @@ import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
-import { MqttBridge, proxyAvailable } from "./mqttproxy.js";
 
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -93,19 +70,15 @@ class Panel {
     const hasBle = !!navigator.bluetooth, hasSerial = !!navigator.serial;
     this.q(".btnBle").disabled = !hasBle;
     this.q(".btnUsb").disabled = !hasSerial;
-    // En la APK no hay USB: fuera el botón, los baudios y el aviso (la zona de conectar ocupaba media pantalla).
-    if (isNative) { this.q(".btnUsb").hidden = true; this.q(".baud").closest("label").classList.add("noBaud"); }
     const warn = [];
     if (!hasBle) warn.push("Bluetooth");
-    if (!hasSerial && !isNative) warn.push("USB");
+    if (!hasSerial) warn.push("USB");
     let msg = warn.length ? `Este navegador no permite ${warn.join(" ni ")}. Usa Chrome o Edge (en Android, Chrome sirve para Bluetooth). En iPhone no funciona.` : "";
     if (!window.isSecureContext) msg += " Abre la app desde https:// o localhost para que funcione la conexión.";
     this.q(".support").textContent = msg;
 
     this.q(".btnBle").onclick = () => this.connect("ble");
     this.q(".btnUsb").onclick = () => this.connect("usb");
-    { const ip = this.q(".wifiIp"); ip.value = localStorage.getItem("mesh.wifiIp") || "";
-      this.q(".btnWifi").onclick = () => this.connect("wifi"); }
     this.q(".btnDemo").onclick = () => this.connect("demo");
     this.q(".btnDisc").onclick = () => { this.disconnect(); this.manualOff = true; rememberBle(); setTimeout(updateKeepAlive, 500); };
     this.q(".btnReconn").onclick = () => this.reconnectNow();
@@ -191,29 +164,6 @@ class Panel {
       upd(); setInterval(upd, 10000);
       this.q(".carTestBtn").onclick = () => { carTest(); this.toast("🚗 Aviso de prueba enviado"); setTimeout(upd, 500); };
     }
-    // 🏠 Filtro de casa (Radio): se guarda en la radio, que lo aplica sola (firmware propio).
-    { const g = this.q(".homeGrp"); if (g) {
-      const cut = this.q(".hfCut"); for (let v = -3; v >= -12; v--) cut.add(new Option(v + " dB", v)); cut.value = "-7";
-      g.addEventListener("toggle", () => { if (g.open) { this.fillHomeSel(); if (this.state.status === 7) this.homeAsk("HOMEF?"); } });
-      this.q(".hfRead").onclick = () => this.homeAsk("HOMEF?");
-      this.q(".hfSave").onclick = () => {
-        const on = this.q(".hfOn").checked, h = this.q(".hfHome").value;
-        if (on && !h) return this.toast("Elige el nodo de casa");
-        this.homeAsk(`HOMEF=${on ? 1 : 0},${h || "0"},${this.q(".hfCut").value}`);
-      };
-    } }
-    { const g = this.q(".netGrp"); if (g) {
-      g.addEventListener("toggle", () => g.open && this.renderNetProxy());
-      this.q(".mpOn").onchange = (e) => this.setNetProxy(e.target.checked);
-      this.q(".mpAll").onclick = () => this.netFixChans();
-      this.q(".mpSave").onclick = async () => {
-        const s = this.state; if (s.status !== 7) return this.toast("Conecta la radio primero");
-        if (!confirm("Se guardan en la radio los cambios pendientes y se reinicia. ¿Seguir?")) return;
-        try { await Promise.race([s.device.commitEditSettings(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
-        this.toast("💾 Guardado. La radio se reinicia y vuelve en unos segundos.");
-        this.addLog("💾 Guardar y reiniciar (Internet por el móvil)");
-      };
-    } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
     this.q(".chatTitle").onclick = (e) => {
@@ -505,26 +455,12 @@ class Panel {
         transport = await TransportWebSerial.createFromPort(port, Number(this.q(".baud").value) || 115200);
         this.last = { kind, port };
       }
-      else if (kind === "wifi") {
-        const addr = (this.q(".wifiIp").value || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-        if (!addr) return this.toast("Escribe la IP de la radio (sale en su pantalla o en tu router)");
-        // En la web publicada (https) el navegador no deja hablar con http://IP: solo la APK o la app abierta desde http.
-        // PC: Chrome/Edge 142+ dejan llamar a una IP de casa (192.168.x.x) desde una web https si el usuario
-        // acepta el permiso «acceder a dispositivos de tu red local». Con un nombre (no IP) lo bloquearían.
-        if (!isNative && location.protocol === "https:" && !/^(\d+\.){3}\d+(:\d+)?$/.test(addr)) return this.toast("Desde el navegador escribe la IP en números (192.168.1.50), no un nombre.");
-        localStorage.setItem("mesh.wifiIp", addr);
-        this.toast("Conectando por WiFi con " + addr + "…");
-        transport = await Promise.race([TransportHTTP.create(addr, false), new Promise((_, rej) => setTimeout(() => rej(new Error("la radio no contesta en " + addr + (isNative ? " (¿WiFi encendida y en la misma red?)" : " (¿WiFi encendida y en la misma red? Si el navegador pregunta por tu red local, pulsa Permitir)"))), 8000))]);
-        tameHttp(transport);
-        this.last = { kind, addr };
-      }
       else { transport = new DemoTransport(); this.last = { kind, n: transport.n }; }
       this.attach(transport, kind);
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
       const hint = /GATT|connect|Connection|NetworkError/i.test(`${e?.name} ${e?.message}`) ? " · ¿Está conectada al móvil u otro equipo? Solo admite uno a la vez." : "";
-      const wifiHint = kind === "wifi" && !isNative ? " · En el PC hace falta Chrome o Edge recientes y aceptar el permiso de «red local» (candado junto a la dirección › Configuración del sitio)." : "";
-      this.toast("No se pudo conectar: " + (e?.message || e) + hint + wifiHint);
+      this.toast("No se pudo conectar: " + (e?.message || e) + hint);
       this.addLog("Error de conexión: " + (e?.message || e));
     }
   }
@@ -533,23 +469,12 @@ class Panel {
     const d = new MeshDevice(transport);
     d.log.settings.minLevel = 7; // silencia el logger interno (versión Node)
     d.log.settings.type = "hidden";
-    this.state.mqttBridge?.stop();
     const keep = { convs: this.state.convs, current: this.state.current, log: this.state.log, tab: this.state.tab };
     this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
     const s = this.state, ev = d.events;
-    ev.onFromRadio.subscribe((fr) => { if (fr.payloadVariant?.case === "mqttClientProxyMessage") s.mqttBridge?.fromRadio(fr.payloadVariant.value); });
-    if (kind === "wifi") transport.onBack = () => {
-      if (this.state !== s) return;
-      this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
-      d.configure().catch(() => {});
-    };
 
     ev.onDeviceStatus.subscribe((st) => {
       if (this.state !== s) return;
-      // WiFi: un PUT o GET que tarda más de la cuenta hace que la librería avise de «desconectada», pero sigue
-      // preguntando a la radio y vuelve sola. Si no lo ha pedido el usuario, se ignora (antes se perdía la radio).
-      if (st === 2 && kind === "wifi" && !this._wifiClosing) { this.addLog("WiFi: respuesta lenta de la radio, se sigue intentando"); return; }
-      if (st === 5 && kind === "wifi" && s.status >= 5) return;
       // La librería a veces vuelve a "enlazando" (5) estando ya lista: si la conexión sigue viva, se ignora.
       if (st === 5 && s.status === 7 && s.transport) { this.addLog("Aviso de reconexión del enlace ignorado (la radio sigue lista)"); setTimeout(() => this.state === s && s.status === 7 && d.updateDeviceStatus(7), 0); return; }
       s.status = st;
@@ -582,8 +507,6 @@ class Panel {
       if (st === 7 && localStorage.getItem("mesh.phoneGps." + s.myNum) && !this.pgps) this.startPhoneGps();
       if (st === 7) { this.loadFirstSeen(); this.loadSig(); this.loadTrail(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
-      if (st === 7 || st === 2) this.syncNetProxy();
-      if (st === 7) Adv.finishPendingCommit(this);
       this.renderAll();
     });
     const touch = () => { s.cfgT = Date.now(); };
@@ -642,9 +565,6 @@ class Panel {
         s.pktMeta ||= new Map();
         s.pktMeta.set(p.id, { replyId: dv.replyId || 0, emoji: dv.emoji || 0 });
         if (s.pktMeta.size > 200) s.pktMeta.delete(s.pktMeta.keys().next().value);
-      }
-      if (dv?.portnum === Protobuf.Portnums.PortNum.PRIVATE_APP && p.from === s.myNum && p.to === s.myNum) {
-        const txt = new TextDecoder().decode(dv.payload); if (txt.startsWith("HOMEF:")) return this.onHomeReply(txt);
       }
       if (!p.from || p.from === s.myNum) return this.renderSoon();
       s.rxInfo ||= new Map();
@@ -742,7 +662,6 @@ class Panel {
     clearTimeout(this.reconnTimer);
     const s = this.state;
     if (!s.device) return;
-    this._wifiClosing = true; setTimeout(() => (this._wifiClosing = false), 3000);
     try { await s.device.disconnect(); } catch { try { await s.transport?.disconnect(); } catch {} }
     s.device = null; s.transport = null; s.status = 2;
     this.renderAll();
@@ -770,7 +689,6 @@ class Panel {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
       else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
-      else if (L.kind === "wifi") t = tameHttp(await TransportHTTP.create(L.addr, false));
       else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
       this.toast("Reconectando con la misma radio…");
@@ -1034,7 +952,6 @@ class Panel {
         ${row("Posición", n.lat ? `<a href="#" class="nsMapLink" title="Ver en el mapa de la app">${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}</a>${n.alt ? " · " + n.alt + " m" : ""} <a class="mut" target="_blank" rel="noopener" title="Abrir en OpenStreetMap (web)" href="https://www.openstreetmap.org/?mlat=${n.lat}&mlon=${n.lon}#map=14/${n.lat}/${n.lon}">↗</a>` : "")}
         ${row("Aparato", (hw ? esc(prettyHw(hw)) : "") + (roleHtml(n.role) ? " " + roleHtml(n.role) : ""))}
         ${row("ID", `<span class="mut">${hexId(n.num)}</span>`)}
-        ${row("Clave", n.pk?.length ? `<code title="Clave pública que guarda tu radio de este nodo (primeros caracteres). Compárala con la que guarda otra radio tuya.">${esc(b64s(n.pk).slice(0, 8))}…</code>` : '<span class="mut">sin clave guardada</span>')}
       </table>
       <div class="nsBtns"></div><div class="nsRes">${resHtml(n)}</div>`;
     const bt = box.querySelector(".nsBtns");
@@ -1053,7 +970,6 @@ class Panel {
     add("📍 Posición", "Pedirle su posición", () => this.probe(n, "pos"));
     add("⚡ Órdenes", "Órdenes rápidas para un nodo base con MeshTerminal (/estado, /bat, /nodos…)", () => { ov.close(); openBaseCmds(this, n.num); });
     add("🚶 Cobertura", "Caminar con el móvil: ping cada pocos segundos y en el mapa sale dónde responde", () => { ov.close(); Cov.startCoverage(this, n); });
-    add("🔑 Renovar clave", "Si responde al Probar pero no a los privados: tu radio olvida la clave guardada de este nodo y la vuelve a pedir (sigue en favoritos)", () => { ov.close(); this.renewKey(n); });
     if (n.trace?.ok && n.trace.goN) add("🗺️ Ruta", "Dibujar en el mapa el último traceroute", () => { ov.close(); this.routeOnMap(n); });
     if (app.mode === "advanced") {
       add("ℹ️ Info", "Pedir info (firmware, hardware)", () => this.devCall(() => s.device.getMetadata(n.num), "Petición de metadatos enviada"));
@@ -1379,9 +1295,6 @@ class Panel {
     const [type, val] = key.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
-    // Órdenes a bases (/test, /bat…): la base solo contesta si guarda nuestra clave pública. Antes de la orden
-    // le mandamos nuestra ficha (NODEINFO, sin pedir respuesta), como mucho una vez cada 30 min por nodo.
-    if (type === "dm" && !emoji && text.startsWith("/")) await this.sendMyInfo(dest);
     try {
       const pid = s.device.sendText(text, dest, true, channel, replyId, emoji);
       const last = (s.convs[key] || []).filter((x) => x.mine).pop();
@@ -1580,9 +1493,7 @@ class Panel {
     this.q(".btnReconn").hidden = !this.last;
     this.q(".pname").textContent = s.myNum ? this.shortName(s.myNum) : "Radio sin conectar";
     this.q(".pname").title = s.myNum ? this.longName(s.myNum) + " · " + hexId(s.myNum) : "";
-    this.q(".pkind").textContent = s.device ? (KINDS[s.kind] || "") + (s.mqttBridge ? (s.mqttBridge.state === "on" ? " · 🌐" : " · 🌐…") : "") : "";
-    this.q(".pkind").title = s.mqttBridge ? "🌐 Internet por el móvil: " + ({ on: "funcionando", connecting: "conectando…", retry: "sin conexión, reintentando", error: "error: " + s.mqttBridge.why }[s.mqttBridge.state] || s.mqttBridge.state) : "";
-    if (this.q(".netGrp")?.open) this.renderNetProxy();
+    this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
     this.q(".btnClose").hidden = app.panels.length < 2;
     this.renderSelfStats();
     // Activos (oídos en las últimas 2 h) / totales, igual que en la barra de estado; en los tres modos.
@@ -1634,9 +1545,8 @@ class Panel {
     const [cls, txt] = q.err || silent > 10000 ? ["bad", silent > 10000 ? `sin respuesta desde hace ${Math.round(silent / 1000)} s` : "error al leer"]
       : q.ms < 300 ? ["good", "buena"] : q.ms < 1000 ? ["mid", "lenta"] : ["bad", "muy lenta"];
     el.className = "bleq " + cls;
-    const mb = s.mqttBridge;
-    el.textContent = "BT" + (mb ? (mb.state === "on" ? " 🌐" : " 🌐…") : "");
-    el.title = `Conexión Bluetooth con la radio: ${txt}${q.ms && !q.err ? ` (la radio responde en ~${q.ms} ms)` : ""}.\nVerde < 300 ms · amarillo < 1 s · rojo = muy lenta o sin respuesta.\nSi está roja, acerca el móvil/PC a la radio.` + (mb ? `\n🌐 Internet por el móvil: ${mb.state === "on" ? "funcionando" : "conectando…"}` : "");
+    el.textContent = "BT";
+    el.title = `Conexión Bluetooth con la radio: ${txt}${q.ms && !q.err ? ` (la radio responde en ~${q.ms} ms)` : ""}.\nVerde < 300 ms · amarillo < 1 s · rojo = muy lenta o sin respuesta.\nSi está roja, acerca el móvil/PC a la radio.`;
   }
 
   // Si la lista inicial de canales llegó incompleta, se pide cada canal que falte (0-7) a la radio.
@@ -1862,13 +1772,12 @@ class Panel {
       if (m.status === "queued") div.classList.add("queued");
       const head = document.createElement("div");
       head.className = "meta";
-      const mark = m.mine ? ({ queued: " · 🕓 en cola (sale al reconectar)", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
+      const mark = m.mine ? ({ queued: " · 🕓 en cola (sale al reconectar)", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓ entregado" : " · ✓ enviado", relay: " · ✓ salió a la malla", sent: " · ✓ enviado (nadie lo repitió)", error: " · ✗ sin confirmar" + (m.why ? " (" + m.why + ")" : "") }[m.status] || "") : "";
       const rxTxt = !m.mine && (m.snr || m.rssi || m.hops !== undefined || m.mqtt)
         ? " · " + [m.mqtt ? "MQTT" : m.hops !== undefined ? `<span title="${esc(hopsTxt(m.hops))}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "", this.relayHtml(m), snrHtml(m.snr), rssiHtml(m.rssi)].filter(Boolean).join(" · ") : "";
       if (!m.mine) head.title = this.longName(m.from) + " · " + hexId(m.from);
       if (m.imp) head.title = (head.title ? head.title + " · " : "") + "importado de la app oficial Meshtastic";
-      // Básico también distingue «entregado» (✓✓: el otro lo confirmó) de «enviado» (✓: salió de tu radio).
-      const easyMark = m.mine ? ({ queued: " · 🕓 en cola", sending: " · enviando…", ack: (this.state.current || "").startsWith("dm:") ? " · ✓✓ entregado" : " · ✓ enviado", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
+      const easyMark = m.mine ? ({ queued: " · 🕓 en cola", sending: " · enviando…", error: " · ✗ no ha llegado" + (m.why ? " (" + m.why + ")" : "") }[m.status] || (m.status ? " · ✓ enviado" : "")) : "";
       if (app.mode === "easy" && !m.mine) {
         const ln = this.longName(m.from), sn = this.shortName(m.from);
         const hp = m.mqtt ? ` · <span title="Llegó por internet (MQTT)">🌐</span>` : m.hops !== undefined ? ` · <span title="${m.hops === 0 ? "Directo: te llegó sin pasar por otras radios" : `Pasó por ${m.hops} radio${m.hops === 1 ? "" : "s"} antes de llegarte`}${m.hopsApprox ? " (aprox.)" : ""}">🐇${m.hopsApprox ? "~" : ""}${m.hops}</span>` : "";
@@ -2236,7 +2145,6 @@ class Panel {
     sec("📟 Identidad", [
       ["Nombre", me ? `${me.longName || ""} (${me.shortName || ""})` : "—"],
       ["ID", s.myNum ? hexId(s.myNum) + " · nº " + s.myNum : "—"],
-      ["Mi clave", s.config?.security?.publicKey?.length ? b64s(s.config.security.publicKey).slice(0, 8) + "…" : undefined],
       ["Modelo", hw ? prettyHw(hw) : undefined],
       ["Firmware", s.firmware],
       ["Rol", roleName ? ROLES[roleName]?.[0] || roleName : undefined, roleName && ROLES[roleName]?.[1]],
@@ -2329,12 +2237,10 @@ class Panel {
     const field = { ping: "ping", trace: "trace", pos: "posq", bat: "batq" }[kind];
     if (n[field]?.pending) return;
     let bytes, port;
-    // Ping normal = petición de traceroute: todo nodo la contesta siempre (la ficha NODEINFO solo se contesta
-    // una vez cada pocos minutos y las bases lejanas parecían «no responder»). Con opts.info se manda la ficha
-    // (intercambio de claves, lo usa Renovar clave).
-    if (kind === "ping" && !opts.info) [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
-    else if (kind === "ping") {
-      [bytes, port] = [toBinary(P.Mesh.UserSchema, this.myUserPb()), P.Portnums.PortNum.NODEINFO_APP];
+    if (kind === "ping") {
+      const me = s.nodes.get(s.myNum) || {};
+      const user = s.myUser || create(P.Mesh.UserSchema, { id: hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0 });
+      [bytes, port] = [toBinary(P.Mesh.UserSchema, user), P.Portnums.PortNum.NODEINFO_APP];
     } else if (kind === "trace") [bytes, port] = [toBinary(P.Mesh.RouteDiscoverySchema, create(P.Mesh.RouteDiscoverySchema, { route: [] })), P.Portnums.PortNum.TRACEROUTE_APP];
     else if (kind === "bat") [bytes, port] = [toBinary(P.Telemetry.TelemetrySchema, create(P.Telemetry.TelemetrySchema, { variant: { case: "deviceMetrics", value: {} } })), P.Portnums.PortNum.TELEMETRY_APP];
     else [bytes, port] = [new Uint8Array(), P.Portnums.PortNum.POSITION_APP];
@@ -2495,154 +2401,6 @@ class Panel {
   }
 
 
-  // Mi ficha de usuario CON mi clave pública: sin la clave, el otro nodo no puede cifrarme privados
-  // (y las bases MeshTerminal no contestan a quien no tiene clave).
-  // 🏠 Filtro de casa: lista de nodos para elegir el de casa (favoritos primero).
-  // 🌐 Internet por el móvil (MQTT client proxy): la radio llega al servidor MQTT a través de la app.
-  netChans() { return [...(this.state.channelsRaw?.values?.() || [])].filter((c) => c.role && c.settings); }
-  netChName(c) { return c.settings.name || (c.index === 0 ? "principal" : "canal " + c.index); }
-  netMissing() { return this.netChans().filter((c) => !c.settings.uplinkEnabled || !c.settings.downlinkEnabled); }
-  async netFixChans() {
-    const s = this.state, P = Protobuf, miss = this.netMissing();
-    if (!miss.length) return this.renderNetProxy();
-    if (!confirm("Se activa la subida y bajada a internet en: " + miss.map((c) => this.netChName(c)).join(", ") + ". La radio se reiniciará. ¿Seguir?")) return;
-    const writes = miss.map((ch) => { const nc = clone(P.Channel.ChannelSchema, ch); nc.settings.uplinkEnabled = true; nc.settings.downlinkEnabled = true; return () => s.device.setChannel(nc); });
-    try { await Adv.adminBatch(this, writes, true); } catch (e) { return this.toast("La radio no confirmó: " + (e?.message || e)); }
-    for (const ch of miss) { ch.settings.uplinkEnabled = true; ch.settings.downlinkEnabled = true; }
-    this.toast("🌐 Subida activada en todos los canales. La radio se reinicia.");
-    this.addLog("🌐 Subida y bajada a internet en: " + miss.map((c) => this.netChName(c)).join(", "));
-    this.renderNetProxy(); this.syncNetProxy();
-  }
-  netUplinkList() { return [...(this.state.channelsRaw?.values?.() || [])].filter((c) => c.role && c.settings?.uplinkEnabled).map((c) => c.settings.name || (c.index === 0 ? "principal" : "canal " + c.index)).join(", "); }
-  netUplinkOk() { for (const c of this.state.channelsRaw?.values?.() || []) if (c.role && c.settings?.uplinkEnabled) return true; return false; }
-  netProxyOn() { const m = this.state.moduleConfig?.mqtt; return !!(m?.enabled && m?.proxyToClientEnabled); }
-  syncNetProxy() {
-    const s = this.state, want = proxyAvailable && s.device && s.status === 7 && this.netProxyOn();
-    if (want) { if (!s.mqttBridge) { s.mqttBridge = new MqttBridge(this); s.mqttBridge.start(); } }
-    else if (s.mqttBridge) { s.mqttBridge.stop(); s.mqttBridge = null; }
-    this.renderAll();
-  }
-  renderNetProxy() {
-    const s = this.state, b = s.mqttBridge, cb = this.q(".mpOn"), st = this.q(".mpSt");
-    if (!cb) return;
-    cb.checked = this.netProxyOn(); cb.disabled = !proxyAvailable || s.status !== 7;
-    const miss = proxyAvailable && s.status === 7 && this.netProxyOn() ? this.netMissing() : [], ab = this.q(".mpAll");
-    const sv = this.q(".mpSaveRow"); if (sv) sv.hidden = !(proxyAvailable && s.status === 7 && this.netProxyOn());
-    if (ab) { ab.parentElement.hidden = !miss.length; this.q(".mpMiss").textContent = miss.map((c) => this.netChName(c)).join(", "); }
-    st.textContent = !proxyAvailable ? "Solo en la app Android (APK): el navegador no puede abrir esa conexión."
-      : s.status !== 7 ? "Conecta la radio."
-      : !b ? (this.netProxyOn() ? "Activado en la radio." : "Apagado.")
-      : !this.netUplinkOk() ? "⚠️ La radio no tiene la subida activada en ningún canal, así que no manda nada a internet. Pulsa «Activado» otra vez (apágalo y enciéndelo) para corregirlo."
-      : ({ on: `✅ Funcionando · ${b.sent} enviados a internet, ${b.recv} recibidos · la radio ha pasado ${b.fromRadioN || 0} para subir${b.lost ? ` (${b.lost} sin poder subir)` : ""} · subida en: ${this.netUplinkList() || "ningún canal"}`, connecting: "⏳ Conectando con el servidor…", retry: "⚠️ Sin internet, reintentando… " + (b.why || ""), error: "❌ " + b.why }[b.state] || "");
-  }
-  async setNetProxy(on) {
-    const s = this.state, P = Protobuf;
-    if (!proxyAvailable) return this.toast("Solo en la app Android (APK)");
-    if (s.status !== 7) return this.toast("Conecta la radio primero");
-    const cur = s.moduleConfig?.mqtt;
-    const m = cur ? clone(P.ModuleConfig.ModuleConfig_MQTTConfigSchema, cur) : create(P.ModuleConfig.ModuleConfig_MQTTConfigSchema);
-    const writes = [];
-    if (on) {
-      Object.assign(m, { enabled: true, proxyToClientEnabled: true, tlsEnabled: false, encryptionEnabled: true });
-      if (!m.address) m.address = "mqtt.meshtastic.org";
-      if (m.address === "mqtt.meshtastic.org") { if (!m.username) m.username = "meshdev"; if (!m.password) m.password = "large4cats"; }
-      if (!m.root) m.root = "msh/EU_868";
-      // El canal principal (Clan G) con subida y bajada: es el que comparte con las bases (TERR).
-      // Subida y bajada en TODOS los canales activos: un privado va por el canal que comparte con el destino
-      // (p. ej. Clan G) y, sin subida en ese canal, la radio no lo pasa a internet.
-      for (const ch of this.netChans()) if (!(ch.settings.uplinkEnabled && ch.settings.downlinkEnabled)) {
-        const nc = clone(P.Channel.ChannelSchema, ch); nc.settings.uplinkEnabled = true; nc.settings.downlinkEnabled = true;
-        writes.push(() => s.device.setChannel(nc));
-      }
-    } else {
-      m.proxyToClientEnabled = false;
-      if (!s.config.network?.wifiEnabled) m.enabled = false; // con WiFi propia la radio sigue con su MQTT
-    }
-    writes.unshift(() => s.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: "mqtt", value: m } })));
-    if (!confirm(on ? "Se activa el MQTT de la radio a través de este móvil (servidor " + m.address + ") y la subida/bajada de todos los canales. La radio se reiniciará. ¿Seguir?" : "Se apaga Internet por el móvil. La radio se reiniciará. ¿Seguir?")) { this.renderNetProxy(); return; }
-    try { await Adv.adminBatch(this, writes, true); } catch (e) { this.toast("La radio no confirmó: " + (e?.message || e)); this.renderNetProxy(); return; }
-    s.moduleConfig.mqtt = m;
-    this.toast(on ? "🌐 Activado. La radio se reinicia; al reconectar, la app hace de puente." : "🌐 Apagado.");
-    this.addLog(on ? "🌐 Internet por el móvil activado en la radio" : "🌐 Internet por el móvil apagado");
-    this.syncNetProxy();
-  }
-  fillHomeSel() {
-    const s = this.state, sel = this.q(".hfHome"); if (!sel) return;
-    const keep = sel.value || (s.homeF?.home || "");
-    const ns = [...s.nodes.values()].filter((n) => n.num && n.num !== s.myNum)
-      .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || this.nodeName(a.num).localeCompare(this.nodeName(b.num)));
-    sel.innerHTML = "";
-    sel.add(new Option("— elige —", ""));
-    for (const n of ns) sel.add(new Option((n.fav ? "⭐ " : "") + this.nodeName(n.num) + (n.longName ? " · " + n.longName : ""), n.num.toString(16).padStart(8, "0")));
-    if (keep && ![...sel.options].some((o) => o.value === keep)) sel.add(new Option(keep, keep));
-    sel.value = keep;
-  }
-  homeAsk(text) {
-    const s = this.state, st = this.q(".hfSt");
-    if (s.status !== 7 || !s.myNum) { st.textContent = "Conecta la radio primero."; return; }
-    st.textContent = "Preguntando a la radio…";
-    s.homeAskT = Date.now();
-    const P = Protobuf, id = s.device.generateRandId();
-    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: new TextEncoder().encode(text), portnum: P.Portnums.PortNum.PRIVATE_APP } }, from: s.myNum, to: s.myNum, id, channel: 0 });
-    s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).catch(() => {});
-    const t0 = s.homeAskT;
-    setTimeout(() => { if (s.homeAskT === t0) { s.homeAskT = 0; st.textContent = "La radio no contesta: su firmware no tiene el filtro de casa (hace falta MeshOS 0.1.20, Wio RC5.17, M1 3.52 o Cardputer 1.2)."; } }, 8000);
-  }
-  onHomeReply(txt) {
-    const s = this.state, m = /^HOMEF:(\d),([0-9a-f]+),(-?\d+),(\d),(\d+),(-?\d+)/i.exec(txt); if (!m) return;
-    const was = s.homeAskT; s.homeAskT = 0;
-    const home = parseInt(m[2], 16) ? m[2].toLowerCase().padStart(8, "0") : "";
-    s.homeF = { on: m[1] === "1", home, cut: +m[3], active: m[4] === "1", dropped: +m[5], ago: +m[6] };
-    if (!this.q(".hfOn")) return;
-    this.q(".hfOn").checked = s.homeF.on; this.q(".hfCut").value = String(s.homeF.cut);
-    this.fillHomeSel(); this.q(".hfHome").value = home;
-    const hn = home ? this.nodeName(parseInt(home, 16)) : "—";
-    this.q(".hfSt").textContent = !s.homeF.on ? "Apagado: la radio no descarta nada."
-      : (s.homeF.active ? `🟢 En casa: oye bien a ${hn} (hace ${Math.max(0, s.homeF.ago)} s). Descarta lo débil que no pase por ${hn}.`
-        : `⚪ Fuera de casa: ${s.homeF.ago < 0 ? "aún no ha oído bien a " + hn : "no oye bien a " + hn + " desde hace " + Math.round(s.homeF.ago / 60) + " min"}, así que no descarta nada.`)
-        + ` Descartados desde que se encendió: ${s.homeF.dropped}.`;
-    if (was) this.addLog(`Filtro de casa: ${s.homeF.on ? "activado, nodo " + hn + ", corte " + s.homeF.cut + " dB" : "apagado"}`);
-  }
-  myUserPb() {
-    const s = this.state, P = Protobuf, me = s.nodes.get(s.myNum) || {};
-    const pk = s.config?.security?.publicKey?.length ? s.config.security.publicKey : me.pk?.length ? me.pk : new Uint8Array();
-    return create(P.Mesh.UserSchema, { id: me.userId || hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0, role: me.role || 0, publicKey: pk });
-  }
-
-  // Se manda CON confirmación (wantAck) y se espera a que el nodo la confirme (máx. 25 s) antes de la orden:
-  // sin confirmación se perdía por el camino y la base, sin nuestra clave, no contestaba.
-  async sendMyInfo(to) {
-    const s = this.state, P = Protobuf;
-    // Siempre, antes de cada orden: si la base acaba de olvidarnos (Remoto › Olvidar), necesita la ficha otra vez.
-    const id = s.device.generateRandId();
-    const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id, wantAck: true, channel: 0 });
-    this.toast(`Mandando mi ficha a ${this.nodeName(to)} antes de la orden…`);
-    this.addLog(`Mi ficha (con mi clave) enviada a ${this.nodeName(to)}`);
-    const ok = await Promise.race([
-      s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).then(() => true, () => false),
-      new Promise((r) => setTimeout(() => r(false), 25e3)),
-    ]);
-    this.addLog(ok ? `${this.nodeName(to)} confirmó mi ficha` : `${this.nodeName(to)} no confirmó mi ficha (mando la orden igualmente)`);
-  }
-
-  // Clave vieja: la radio no sustituye la clave pública guardada de un nodo, así que los privados
-  // no se pueden descifrar (el ping sí va, sin cifrar). Olvidarlo y pedir su ficha de nuevo; si era favorito, se repone.
-  async renewKey(n) {
-    const s = this.state;
-    if (!this.ready()) return this.toast("Conecta una radio primero");
-    if (!confirm(`¿Renovar la clave de ${this.nodeName(n.num)}?\n\nTu radio lo olvida un momento y le pide su ficha otra vez. Si era favorito, vuelve a serlo.`)) return;
-    const wasFav = !!n.fav;
-    try { await s.device.removeNodeByNum(n.num); } catch { return this.toast("La radio no confirmó"); }
-    this.toast("Clave olvidada: le pido la nueva…");
-    await new Promise((r) => setTimeout(r, 1500));
-    n.ping = null; this.probe(n, "ping", { info: true });
-    const t0 = Date.now();
-    while (n.ping?.pending && Date.now() - t0 < 80e3) await new Promise((r) => setTimeout(r, 1000));
-    const nn = s.nodes.get(n.num) || n;
-    if (wasFav) { nn.fav = false; await this.toggleFav(nn); }
-    this.toast(n.ping?.ok ? `🔑 Clave de ${this.nodeName(n.num)} renovada. Prueba ahora el privado.` : `${this.nodeName(n.num)} no contestó; la clave se renovará cuando se vuelva a oír.`);
-  }
-
   // Favoritos: se guardan en la propia radio (igual que en la app oficial).
   async toggleFav(n) {
     const s = this.state;
@@ -2753,7 +2511,6 @@ function splitMsg(text) {
   return Array(99);
 }
 
-const b64s = (u8) => btoa(String.fromCharCode(...u8));
 function userFields(u) { const r = { longName: u.longName, shortName: u.shortName, hwModel: u.hwModel, userId: u.id, role: u.role }; if (u.publicKey?.length) r.pk = u.publicKey; return r; }
 // Rol del nodo: texto corto, explicación y clase de color.
 const ROLES = {
@@ -3047,7 +2804,7 @@ function showGuide() {
   ov.innerHTML = `<div class="bwBox trBox guide">
     <div style="display:flex;align-items:center;gap:8px"><b style="font-size:17px">❓ Guía rápida</b><span style="flex:1"></span><button class="small gClose">✕</button></div>
     <h4>🔵 Conectar</h4><p>Enciende la radio, pulsa <b>Conectar mi radio</b> y elígela. Si pide PIN, sale en su pantalla (sin pantalla suele ser 123456). Con <b>➕ Añadir radio</b> puedes tener varias a la vez.</p>
-    <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados; <b>＋ Nuevo</b> empieza uno. ✓ = la radio lo envió; «✓✓ entregado» = el otro lo recibió.</p>
+    <h4>💬 Mensajes</h4><p><b>Canales</b> (cuadrado verde #): lo leen todos los que tienen ese canal. <b>Contactos</b> (círculo azul): mensajes privados; <b>＋ Nuevo</b> empieza uno. ✓ = la radio lo envió; «entregado» = el otro lo recibió.</p>
     <p><b>Toca un mensaje</b> para reaccionar (👍❤️…), responder o copiar. 🔎 arriba de la lista busca en todos los chats. 😀 tiene <b>frases rápidas</b> (✏️ para cambiarlas). 🔔 en la cabecera silencia ese chat. Sin conexión, lo que escribas queda <b>🕓 en cola</b> y sale al reconectar.</p>
     <h4>👥 Nodos</h4><p>Las radios que se oyen. 🟢 accesible, 🟡 dudoso, 🔴 hace mucho que no se oye. 🐇 = saltos (0 = te oye directo). <b>📶</b> comprueba si responde; <b>🔋?</b> le pide la batería. Tocar la ficha abre todos sus datos: distancia y rumbo, traceroute, posición. <b>NUEVO</b> = oído por primera vez hoy; ⭐ avisa cuando un favorito vuelve a oírse.</p>
     <h4>🗺️ Mapa</h4><p>Dónde están las radios. <b>📌 Punto</b>: toca el mapa para marcar un sitio y enviarlo al canal (lo ve también la app oficial). <b>📍</b> muestra dónde estás tú. Desde un traceroute, «Ver en el mapa» dibuja la ruta. <b>〰</b> enseña el recorrido de los nodos que se mueven. <b>💾 Sin datos</b> guarda el mapa de la zona que ves para usarlo sin cobertura (solo desde la web o la app instalada).</p>
@@ -3279,13 +3036,8 @@ if (isNative) {
 
 // Tocar el logo enseña la versión (en el móvil no cabe en la cabecera).
 document.querySelector("header.top h1")?.addEventListener("click", () => {
-  // Aviso propio, fijo en la pantalla: el de la radio 0 no se ve si en el móvil está abierta otra radio,
-  // y alert() puede no salir en la APK.
   const v = document.querySelector("header.top h1 small")?.textContent || "";
-  let el = document.querySelector(".verToast");
-  if (!el) { el = document.createElement("div"); el.className = "toast verToast"; document.body.append(el); }
-  el.textContent = "MeshOS " + v; el.hidden = false;
-  clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 3500);
+  (app.panels[0]?.toast ? app.panels[0].toast("MeshOS " + v) : alert("MeshOS " + v));
 });
 
 function fitHeight() {
