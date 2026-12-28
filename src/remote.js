@@ -737,7 +737,7 @@ export function renderRemoteTab(ctx) {
       : `<p class="mut">Aún no hay claves guardadas.</p>`}</div>
     <div class="btns"><input class="mono savekey" placeholder="Pega una clave pública para guardarla" style="flex:1;min-width:220px"><button class="small savepasted">Guardar clave</button></div>
     <p class="mut">Clave pública de <b>${ctx.esc(myName)}</b>: <code class="mono">${myKey || "—"}</code> ${myKey ? `<button class="small copykey">Copiar</button>` : ""}</p>
-    <div class="btns"><select class="rother"><option value="">Mandar órdenes a otro nodo de la malla…</option>${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.shortName || a.longName || "~").localeCompare(b.shortName || b.longName || "~")).map((n) => `<option value="${n.num}">${ctx.esc((n.shortName ? n.shortName + " · " : "") + (n.longName || ctx.hexId(n.num)))}</option>`).join("")}</select><button class="small radmother">🛠️ Mandar órdenes</button></div>
+    <div class="btns"><input class="rother" list="rotherList" placeholder="Escribe o elige el nodo (nombre corto, largo o !id)" style="flex:1;min-width:14em"><datalist id="rotherList">${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.shortName || a.longName || "~").localeCompare(b.shortName || b.longName || "~", "es", { sensitivity: "base" })).map((n) => `<option value="${ctx.esc(n.shortName || ctx.hexId(n.num))}">${ctx.esc((n.longName || "") + " · " + ctx.hexId(n.num))}</option>`).join("")}</datalist><button class="small radmother">🛠️ Mandar órdenes</button></div>
   </details>`;
 
   const sel = el.querySelector(".rboss"), give = el.querySelector(".rgive"), paste = el.querySelector(".ra-paste");
@@ -808,9 +808,14 @@ export function renderRemoteTab(ctx) {
   el.querySelectorAll("[data-delsaved]").forEach((b) => (b.onclick = () => { const v = mine[b.dataset.delsaved]; if (!confirm(`¿Borrar la clave guardada de ${v.name}? (No cambia los permisos ya dados en las radios.)`)) return; delete mine[b.dataset.delsaved]; lsSet(LS_MINE, mine); renderRemoteTab(ctx); }));
   el.querySelectorAll("[data-rensaved]").forEach((b) => (b.onclick = () => { const v = mine[b.dataset.rensaved]; const n = prompt("Nombre para esta clave:", v.name); if (!n) return; v.name = n.trim(); lsSet(LS_MINE, mine); renderRemoteTab(ctx); }));
   el.querySelector(".radmother").onclick = () => {
-    const v = el.querySelector(".rother").value;
-    if (!v) return ctx.toast("Elige un nodo");
-    openRemote(ctx, Number(v));
+    const v = el.querySelector(".rother").value.trim().toLowerCase();
+    if (!v) return ctx.toast("Escribe o elige un nodo");
+    const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
+    const hit = all.find((n) => ctx.hexId(n.num).toLowerCase() === v || ctx.hexId(n.num).toLowerCase() === "!" + v)
+      || all.find((n) => (n.shortName || "").toLowerCase() === v) || all.find((n) => (n.longName || "").toLowerCase() === v)
+      || (() => { const m = all.filter((n) => ((n.shortName || "") + " " + (n.longName || "")).toLowerCase().includes(v)); return m.length === 1 ? m[0] : null; })();
+    if (!hit) return ctx.toast("No encuentro ese nodo (o hay varios con ese nombre): escribe el nombre corto completo o su !id");
+    openRemote(ctx, hit.num);
   };
 }
 
