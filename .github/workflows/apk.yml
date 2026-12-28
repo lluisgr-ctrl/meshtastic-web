@@ -54,6 +54,14 @@ jobs:
         run: |
           gh release delete apk --yes --cleanup-tag || true
           gh release create apk MeshLoRa.apk --title "App Android $APK_NAME" --notes "App Android de Mesh LoRa ($APK_NAME, compilación ${{ github.run_number }}). Descarga MeshLoRa.apk en el móvil e instálala."
+      - name: Publicar prueba (ramas que no son main)
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp MeshLoRa.apk MeshLoRa-prueba.apk
+          gh release delete apk-prueba --yes --cleanup-tag || true
+          gh release create apk-prueba MeshLoRa-prueba.apk --prerelease --target "${{ github.sha }}" --title "Prueba $APK_NAME" --notes "APK de prueba de la rama ${{ github.ref_name }}."
       - uses: actions/upload-artifact@v4
         with:
           name: MeshLoRa-apk
