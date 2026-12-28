@@ -786,8 +786,9 @@
         <div class="hfSt mut small">Sin leer.</div>
       </details>
       <details class="rgrp netGrp"><summary>🌐 Internet por el móvil</summary>
-        <p class="mut small xnote">Para cuando <b>no estás en casa</b>: la radio usa los datos de este móvil para llegar al servidor MQTT, y así los mensajes y respuestas (p. ej. de TERR) siguen llegando por internet aunque la radio no tenga WiFi. Al activarlo se pone solo el MQTT de la radio (servidor público de Meshtastic, «por el teléfono») y la subida y bajada del canal principal. Funciona mientras la app esté conectada a la radio. Solo en la app Android.</p>
+        <p class="mut small xnote">Para cuando <b>no estás en casa</b>: la radio usa los datos de este móvil para llegar al servidor MQTT, y así los mensajes y respuestas (p. ej. de TERR) siguen llegando por internet aunque la radio no tenga WiFi. Al activarlo se pone solo el MQTT de la radio (servidor público de Meshtastic, «por el teléfono») y la subida y bajada de todos los canales. Funciona mientras la app esté conectada a la radio. Solo en la app Android.</p>
         <div class="xrow"><label title="Activa o apaga el puente MQTT a través del móvil. La radio se reinicia al cambiarlo."><input type="checkbox" class="mpOn"> Activado</label> <span class="mpSt mut small">Sin leer.</span></div>
+        <div class="xrow mpAllRow" hidden><button class="mpAll" title="Activa la subida y la bajada a internet en todos los canales de la radio. La radio se reinicia.">🌐 Poner subida también en: <span class="mpMiss"></span></button></div>
       </details>
       <details class="rgrp carGrp" open hidden><summary>🚗 Coche (Android Auto)</summary>
         <div class="xrow carRow" hidden><button class="small carTestBtn">🚗 Probar en el coche</button><span><b>Android Auto:</b> <span class="carSt">…</span> Manda un aviso de prueba: si lo oyes en el coche, los mensajes también llegarán.</span></div>
