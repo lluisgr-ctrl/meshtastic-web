@@ -1625,8 +1625,9 @@ class Panel {
     const [cls, txt] = q.err || silent > 10000 ? ["bad", silent > 10000 ? `sin respuesta desde hace ${Math.round(silent / 1000)} s` : "error al leer"]
       : q.ms < 300 ? ["good", "buena"] : q.ms < 1000 ? ["mid", "lenta"] : ["bad", "muy lenta"];
     el.className = "bleq " + cls;
-    el.textContent = "BT";
-    el.title = `Conexión Bluetooth con la radio: ${txt}${q.ms && !q.err ? ` (la radio responde en ~${q.ms} ms)` : ""}.\nVerde < 300 ms · amarillo < 1 s · rojo = muy lenta o sin respuesta.\nSi está roja, acerca el móvil/PC a la radio.`;
+    const mb = s.mqttBridge;
+    el.textContent = "BT" + (mb ? (mb.state === "on" ? " 🌐" : " 🌐…") : "");
+    el.title = `Conexión Bluetooth con la radio: ${txt}${q.ms && !q.err ? ` (la radio responde en ~${q.ms} ms)` : ""}.\nVerde < 300 ms · amarillo < 1 s · rojo = muy lenta o sin respuesta.\nSi está roja, acerca el móvil/PC a la radio.` + (mb ? `\n🌐 Internet por el móvil: ${mb.state === "on" ? "funcionando" : "conectando…"}` : "");
   }
 
   // Si la lista inicial de canales llegó incompleta, se pide cada canal que falte (0-7) a la radio.
