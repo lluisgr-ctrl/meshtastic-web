@@ -11,7 +11,7 @@ android {
     namespace = "com.lluisgr.meshlora"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.lluisgr.meshlora"
+        applicationId "com.lluisgr.meshlora.dic25"
         minSdkVersion rootProject.ext.minSdkVersion
         // En GitHub Actions: versionCode = número de compilación, versionName = versión de la web (vAAAAMMDD-HHMM).
         versionCode Integer.parseInt(System.getenv("APK_CODE") ?: "1")

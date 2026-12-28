@@ -131,12 +131,9 @@
   }
   .status { font-size:12px; padding:2px 9px; border-radius:20px; background:#333; white-space:nowrap; }
   .status.ok { background:var(--acc2); } .status.busy { background:#7a5b0c; } .status.off { background:var(--chip2); }
-  .bar { padding:6px 10px; border-bottom:1px solid var(--line); }
+  .bar { padding:10px 12px; border-bottom:1px solid var(--line); }
   .connect { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .connect .big { flex:1; min-width:110px; padding:8px 10px; }
-  .connect [hidden], body .connect .noBaud, body.advanced .connect .noBaud { display:none !important; }
-  .connectBox .support:empty { display:none; } .connectBox .support { margin:4px 0; font-size:13px; }
-  .connectBox .btnDemo { font-size:13px; padding:2px 0; }
+  .connect .big { flex:1; min-width:130px; padding:12px; }
   .support { color:var(--warn); font-size:13px; margin:8px 0 0; } .support:empty { display:none; }
   .linkbtn { background:none; border:0; color:var(--mut); text-decoration:underline; padding:4px; }
   /* Navegación: raíl de iconos a la izquierda (PC) y barra abajo (móvil). */
@@ -215,7 +212,6 @@
   .bwOverlay { position:fixed; inset:0; z-index:3000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:20px 8px; }
   .rgrp { border:1px solid var(--line); border-radius:10px; padding:4px 12px; margin:8px 0; }
   .rgrp > summary { cursor:pointer; font-weight:600; padding:6px 0; }
-  .hfForm { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:6px 0; } .hfForm label { display:flex; gap:6px; align-items:center; } .hfSt { padding:4px 0 8px; }
   .xrow { display:flex; align-items:flex-start; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
   .xrow:first-of-type { border-top:0; }
   .xrow > button { flex:none; width:200px; text-align:left; }
@@ -559,7 +555,6 @@
   body.easy .nodebar select, body.easy .nodebar .nodeRefresh, body.easy .nodebar .nfBtn, body.easy .nodebar .nodeShown, body.easy .nsub, body.easy .pingline, body.easy .posline, body.easy .linkq, body.easy .ndet, body.easy .star,
   body.easy .pkind, body.easy .chatTitle .me, body.easy .chatTitle .me + span { display:none !important; }
   body.easy .panel { font-size:17px; }
-  .wifiBox { display:inline-flex; gap:6px; align-items:center; flex:1; min-width:200px; } .wifiBox input { width:0; flex:1; min-width:7em; } .wifiBox .big { flex:none; min-width:0; }
   body.easy .btnBle { font-size:22px; padding:18px 28px; width:100%; max-width:420px; }
   body.easy .connect { justify-content:center; }
   body.easy .tabs button { font-size:12px; } body.easy .tabs button i { font-size:23px; }
@@ -607,7 +602,6 @@
   .pulltip { position:absolute; left:50%; top:120px; transform:translate(-50%,0); opacity:0; pointer-events:none; z-index:50; background:var(--btn); border:1px solid var(--line); color:var(--text); padding:6px 14px; border-radius:16px; font-weight:600; transition:opacity .15s; white-space:nowrap; }
   .pulltip.ready { background:var(--pc); color:#06140c; }
   .toast { position:absolute; left:50%; bottom:80px; transform:translateX(-50%); background:var(--btn); border:1px solid var(--line); padding:9px 16px; border-radius:20px; z-index:3500; max-width:90%; text-align:center; }
-  body .verToast { position:fixed; top:56px; bottom:auto !important; height:auto; z-index:9000; }
   @media (max-width:640px) { .toast { width:max-content; max-width:calc(100% - 24px); font-size:14px; padding:7px 14px; border-radius:12px; bottom:76px; box-shadow:0 4px 14px #0009; } }
   .panel .leaflet-container { background:var(--deep); }
 
@@ -681,7 +675,6 @@
       <div class="connect">
         <button class="btnBle primary big">🔵 <span class="noeasy">Bluetooth</span><span class="onlyeasy">Conectar mi radio</span></button>
         <button class="btnUsb big">🔌 USB</button>
-        <span class="wifiBox" title="Radio con WiFi (Heltec, T-Beam…) en la misma red que este móvil u ordenador. La dirección IP sale en la pantalla de la radio o en tu router."><input class="wifiIp" placeholder="IP (192.168.1.50)" inputmode="decimal" size="16"><button class="btnWifi big">📶 WiFi</button></span>
         <label class="adv mut">Baudios
           <select class="baud"><option>115200</option><option>921600</option><option>57600</option><option>38400</option><option>9600</option></select>
         </label>
@@ -773,23 +766,6 @@
       </details>
       <details class="rgrp" open><summary>📷 Añadir canales o contactos</summary>
         <div class="xrow"><button class="btnQr small primary">📷 Leer un QR</button><span>Escanea el QR de canales (o de un contacto) de la app oficial o de otra radio y eliges qué añadir.</span></div>
-      </details>
-      <details class="rgrp homeGrp"><summary>🏠 Filtro de casa</summary>
-        <p class="mut small xnote">Para cuando en casa la radio oye <b>muy débil</b> a un repetidor lejano y se pierden las respuestas. Mientras oiga bien a tu <b>nodo de casa</b> (p. ej. el del balcón), la radio descarta lo que le llega directo con señal por debajo del corte, y la red aprende a entregarle los mensajes a través del nodo de casa. <b>Fuera de casa</b> (15 min sin oírlo bien) no descarta nada. Los mensajes de canal nunca se descartan. Necesita firmware MeshOS 0.1.20, Wio RC5.17, M1 3.52 o Cardputer 1.2 (o posteriores).</p>
-        <div class="hfForm">
-          <label title="Enciende o apaga el filtro en esta radio. Apagado, la radio se comporta como siempre."><input type="checkbox" class="hfOn"> Activado</label>
-          <label title="El nodo que tienes en casa en buen sitio (balcón, tejado). Mientras se oiga bien, los mensajes para esta radio deben llegar a través de él.">Nodo de casa <select class="hfHome"></select></label>
-          <label title="Lo que llegue directo con señal (SNR) por debajo de este valor se descarta mientras estés en casa. Con SF7 el límite de lectura está en -7,5 dB.">Corte <select class="hfCut"></select></label>
-          <button class="small hfRead" title="Pregunta a la radio cómo tiene el filtro ahora">📥 Leer</button>
-          <button class="small primary hfSave" title="Guarda estos valores en la radio (no hace falta reiniciar)">💾 Guardar</button>
-        </div>
-        <div class="hfSt mut small">Sin leer.</div>
-      </details>
-      <details class="rgrp netGrp"><summary>🌐 Internet por el móvil</summary>
-        <p class="mut small xnote">Para cuando <b>no estás en casa</b>: la radio usa los datos de este móvil para llegar al servidor MQTT, y así los mensajes y respuestas (p. ej. de TERR) siguen llegando por internet aunque la radio no tenga WiFi. Al activarlo se pone solo el MQTT de la radio (servidor público de Meshtastic, «por el teléfono») y la subida y bajada de todos los canales. Funciona mientras la app esté conectada a la radio. Solo en la app Android.</p>
-        <div class="xrow"><label title="Activa o apaga el puente MQTT a través del móvil. La radio se reinicia al cambiarlo."><input type="checkbox" class="mpOn"> Activado</label> <span class="mpSt mut small">Sin leer.</span></div>
-        <div class="xrow mpSaveRow" hidden><button class="mpSave" title="Guarda en la radio lo que tenga en memoria y la reinicia, para que arranque su MQTT.">💾 Guardar y reiniciar la radio</button> <span class="mut small">si «la radio ha pasado» se queda en 0</span></div>
-        <div class="xrow mpAllRow" hidden><button class="mpAll" title="Activa la subida y la bajada a internet en todos los canales de la radio. La radio se reinicia.">🌐 Poner subida también en: <span class="mpMiss"></span></button></div>
       </details>
       <details class="rgrp carGrp" open hidden><summary>🚗 Coche (Android Auto)</summary>
         <div class="xrow carRow" hidden><button class="small carTestBtn">🚗 Probar en el coche</button><span><b>Android Auto:</b> <span class="carSt">…</span> Manda un aviso de prueba: si lo oyes en el coche, los mensajes también llegarán.</span></div>

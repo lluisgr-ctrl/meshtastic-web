@@ -2,5 +2,5 @@
   "appId": "com.lluisgr.meshlora",
   "appName": "MeshOS",
   "webDir": "dist/site",
-  "android": { "allowMixedContent": true }
+  "android": { "allowMixedContent": false }
 }
