@@ -93,11 +93,11 @@ class Panel {
     const hasBle = !!navigator.bluetooth, hasSerial = !!navigator.serial;
     this.q(".btnBle").disabled = !hasBle;
     this.q(".btnUsb").disabled = !hasSerial;
-    // En la APK no hay USB: fuera el botón, los baudios y el aviso (la zona de conectar ocupaba media pantalla).
-    if (isNative) { this.q(".btnUsb").hidden = true; this.q(".baud").closest("label").classList.add("noBaud"); }
+    // En la APK, sin elegir baudios (la zona de conectar ocupaba media pantalla): siempre 115200, lo que usa Meshtastic.
+    if (isNative) this.q(".baud").closest("label").classList.add("noBaud");
     const warn = [];
     if (!hasBle) warn.push("Bluetooth");
-    if (!hasSerial && !isNative) warn.push("USB");
+    if (!hasSerial) warn.push("USB");
     let msg = warn.length ? `Este navegador no permite ${warn.join(" ni ")}. Usa Chrome o Edge (en Android, Chrome sirve para Bluetooth). En iPhone no funciona.` : "";
     if (!window.isSecureContext) msg += " Abre la app desde https:// o localhost para que funcione la conexión.";
     this.q(".support").textContent = msg;
@@ -476,6 +476,7 @@ class Panel {
   // ---------- Conexión ----------
   async connect(kind) {
     if (this.state.device) await this.disconnect();
+    this.usbPort = null; // deja de esperar a la radio USB anterior
     try {
       let transport;
       if (kind === "ble") {
@@ -504,6 +505,8 @@ class Panel {
         const port = await navigator.serial.requestPort();
         transport = await TransportWebSerial.createFromPort(port, Number(this.q(".baud").value) || 115200);
         this.last = { kind, port };
+        this.retries = 0;
+        if (isNative) this.usbPort = port; // en la APK se reconecta sola si la radio se reinicia
       }
       else if (kind === "wifi") {
         const addr = (this.q(".wifiIp").value || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -555,8 +558,8 @@ class Panel {
       s.status = st;
       setTimeout(updateKeepAlive, 0);
       this.addLog("Estado: " + (STATUS[st] || st));
-      if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); }
-      if (st === 7 && kind === "usb") d.setHeartbeatInterval(5 * 60 * 1000);
+      if (st === 2) { s.device = null; s.transport = null; if (kind === "ble" && this.bleDev) this.scheduleReconnect(); if (kind === "usb" && this.usbPort) this.scheduleUsb(); }
+      if (st === 7 && kind === "usb") { d.setHeartbeatInterval(5 * 60 * 1000); this.retries = 0; }
       if (st === 7 && kind === "ble") { d.setHeartbeatInterval(60 * 1000); this.retries = 0; }
       if ((st === 5 || st === 6) && !s.loadWatch) {
         // Vigilante de carga. Por Bluetooth se sigue leyendo aunque la radio deje de avisar.
@@ -738,7 +741,7 @@ class Panel {
   }
 
   async disconnect() {
-    this.bleDev = null; // desconexión pedida por el usuario: no reconectar
+    this.bleDev = this.usbPort = null; // desconexión pedida por el usuario: no reconectar
     clearTimeout(this.reconnTimer);
     const s = this.state;
     if (!s.device) return;
@@ -769,7 +772,7 @@ class Panel {
     try {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
-      else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); }
+      else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); if (isNative) this.usbPort = L.port; }
       else if (L.kind === "wifi") t = tameHttp(await TransportHTTP.create(L.addr, false));
       else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
@@ -801,6 +804,26 @@ class Panel {
       this.attach(t, "ble");
       this.toast("Bluetooth reconectado");
     } catch (e) { this.addLog("Reintento fallido: " + (e?.message || e)); this.scheduleReconnect(); }
+  }
+
+  // USB en la APK: al reiniciarse la radio (p. ej. al guardar ajustes) el cable se "desenchufa" un momento.
+  // Se mira cada 2 s, durante 1 minuto, si ha vuelto. Android puede pedir otra vez el permiso.
+  scheduleUsb() {
+    clearTimeout(this.reconnTimer);
+    const port = this.usbPort;
+    if (!port) return;
+    if ((this.retries = (this.retries || 0) + 1) > 30) { this.usbPort = null; updateKeepAlive(); this.addLog("USB: la radio no ha vuelto. Pulsa USB para conectar de nuevo."); return; }
+    this.reconnTimer = setTimeout(async () => {
+      if (this.usbPort !== port || this.state.device) return;
+      if (!(await port.present())) return this.scheduleUsb();
+      if (this.usbPort !== port || this.state.device) return;
+      try {
+        const t = await TransportWebSerial.createFromPort(port, 115200);
+        if (this.usbPort !== port) return void port.close();
+        this.attach(t, "usb");
+        this.toast("USB reconectado");
+      } catch (e) { this.usbPort = null; updateKeepAlive(); this.addLog("USB: " + (e?.message || e)); this.toast("USB: " + (e?.message || e)); }
+    }, 2000);
   }
 
   // ---------- Nodos ----------
@@ -3375,11 +3398,12 @@ async function resumeBle() {
   if (!i) p0.addLog("La app se reinició (Android la cerró). Pulsa Bluetooth para volver a conectar.");
 }
 
-// App Android: aviso fijo "Conectada a …" mientras haya radios por Bluetooth (así sigue viva en segundo plano).
+// App Android: aviso fijo "Conectada a …" mientras haya radios por Bluetooth o USB (así sigue viva en segundo plano).
 let kaText = "";
 function updateKeepAlive() {
   if (!isNative) return;
-  const on = app.panels.filter((p) => p.last?.kind === "ble" && !p.manualOff && (p.state.device || p.bleDev));
+  const on = app.panels.filter((p) => (p.last?.kind === "ble" && !p.manualOff && (p.state.device || p.bleDev))
+    || (p.last?.kind === "usb" && (p.state.device || p.usbPort)));
   const txt = on.map((p) => (p.state.status === 7 ? "" : "⏳ ") + (p.state.myNum ? p.shortName(p.state.myNum) : p.bleDev?.name || "radio")).join(", ");
   if (!on.length) { if (kaText) keepAlive(false); kaText = ""; return; }
   if (window.Notification?.permission === "default" && !updateKeepAlive.asked) { updateKeepAlive.asked = true; window.Notification.requestPermission().catch(() => {}); }
