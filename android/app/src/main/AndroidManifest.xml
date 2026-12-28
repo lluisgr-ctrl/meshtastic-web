@@ -52,6 +52,7 @@
             android:name=".CarMsgReceiver"
             android:exported="false" />
 
+        <provider android:name="androidx.car.app.connection.provider" android:authorities="${applicationId}.carconnection" tools:replace="android:authorities" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
