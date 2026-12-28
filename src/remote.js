@@ -56,7 +56,8 @@ function onAdmin(ctx, from, msg) {
   if (msg.sessionPasskey?.length) { r.passkey = msg.sessionPasskey; r.passkeyT = Date.now(); }
   const v = msg.payloadVariant;
   switch (v.case) {
-    case "getConfigResponse": if (v.value.payloadVariant.case) r.config[v.value.payloadVariant.case] = v.value.payloadVariant.value; break;
+    case "getConfigResponse": if (v.value.payloadVariant.case) r.config[v.value.payloadVariant.case] = v.value.payloadVariant.value;
+      if (v.value.payloadVariant.case === "security") learnPairs(ctx, from, v.value.payloadVariant.value); break;
     case "getModuleConfigResponse": if (v.value.payloadVariant.case) r.module[v.value.payloadVariant.case] = v.value.payloadVariant.value; break;
     case "getOwnerResponse": r.owner = v.value; break;
     case "getChannelResponse": r.channels.set(v.value.index, v.value); break;
@@ -215,8 +216,8 @@ export function openRemote(ctx, num) {
   ctx.remoteNum = num;
   ctx.remoteSel ||= "owner";
   render(ctx);
-  const r = rstate(ctx, num);
-  if (!r.autoRead) { r.autoRead = true; quick(ctx, num, "status"); }
+  // Ya no lee el estado sola al abrir (luis: bloqueaba las órdenes que se mandaban en ese momento).
+  // Para leerlo: botón 🔎 Estado.
 }
 
 function refresh(ctx, num) { if (ctx.remoteNum === num) render(ctx, true); }
@@ -256,6 +257,7 @@ function render(ctx, keepForm = false) {
         <button data-q="pos">📍<span>Pedir posición</span></button>
         <button data-q="button" title="Configura un pulsador en la radio que obedece para enviar un aviso">🔘<span>Botón de aviso</span></button>
         <button data-q="bat" title="Pide a la radio que obedece su batería, voltaje y uso del canal">🔋<span>Batería</span></button>
+        <button data-cmd="fav" title="La radio que obedece marca un nodo como favorito (las bases MeshTerminal solo obedecen órdenes de sus favoritos)">⭐<span>Favorito…</span></button>
         <button data-q="mute">🔕<span>Silenciar sonido</span></button>
         <button data-q="name">🏷️<span>Cambiar nombre</span></button>
         <button data-cmd="reboot">🔄<span>Reiniciar</span></button>
@@ -264,7 +266,7 @@ function render(ctx, keepForm = false) {
         <button data-cmd="nodedb">🧹<span>Borrar lista de nodos</span></button>
         <button data-cmd="shutdown" class="qdanger">⏻<span>Apagar</span></button>
       </div>
-      <div class="qset">${QSET.map((q, i) => `<div class="qrow"><span>${q.label}</span><select data-qsel="${i}"><option value="">⏳ leyendo del nodo…</option>${q.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="small primary" data-qset="${i}">Aplicar</button><small class="mut"></small></div>`).join("")}
+      <div class="qset">${QSET.map((q, i) => `<div class="qrow"><span>${q.label}</span><select data-qsel="${i}"><option value="">— sin leer —</option>${q.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="small" data-qread="${i}" title="Leer el valor actual del nodo">📥 Leer</button> <button class="small primary" data-qset="${i}">Aplicar</button><small class="mut"></small></div>`).join("")}
         <p class="note">Al aplicar, primero se lee la configuración actual del nodo y solo se cambia ese dato. Algunos cambios hacen que el nodo se reinicie.</p></div>
       <details class="rmore"><summary><b>Más comandos y configuración completa</b></summary>
       <div class="btns">
@@ -307,6 +309,7 @@ function render(ctx, keepForm = false) {
   });
   syncQset(el, r);
   el.querySelectorAll("[data-qsel]").forEach((x) => (x.onchange = () => { x.dataset.touched = "1"; syncQset(el, r); }));
+  el.querySelectorAll("[data-qread]").forEach((b) => (b.onclick = () => { const q = QSET[Number(b.dataset.qread)]; act(ctx, num, "Leer " + q.label.replace(/^\S+\s/, ""), () => readSection(ctx, num, q.kind, q.sec)); }));
   el.querySelectorAll("[data-qset]").forEach((b) => (b.onclick = () => quickSet(ctx, num, QSET[Number(b.dataset.qset)], el.querySelector(`[data-qsel="${b.dataset.qset}"]`).value)));
   el.querySelector(".rmore").open = !!ctx.remoteMoreOpen;
   el.querySelector(".rmore").ontoggle = (e) => (ctx.remoteMoreOpen = e.target.open);
@@ -352,6 +355,10 @@ const QSET = [
     cur: (r) => r.config.device?.buzzerMode, set: (c, v) => (c.buzzerMode = Number(v)) },
   { label: "📴 Emisión (TX)", help: "lora.txEnabled", kind: "cfg", sec: "lora", warn: "⚠️ Con la emisión apagada el nodo ya NO podrá contestarte: perderás el control remoto y solo se podrá volver a activar desde el propio nodo (su app, USB o pantalla). Úsalo solo si hay alguien allí, p. ej. para cambiar la antena. La radio se reiniciará.",
     opts: [["1", "Activada (normal)"], ["0", "Apagada (solo escucha)"]], cur: (r) => (r.config.lora ? (r.config.lora.txEnabled === false ? "0" : "1") : undefined), set: (c, v) => (c.txEnabled = v === "1") },
+  { label: "📶 WiFi", help: "network.wifiEnabled", kind: "cfg", sec: "network", warn: "La radio se reiniciará. En ESP32 (Heltec, T-Deck) con la WiFi encendida el Bluetooth se apaga. Necesita tener guardados el nombre y la clave de la red (Configuración › Red).",
+    opts: [["1", "Encendida"], ["0", "Apagada"]], cur: (r) => (r.config.network ? (r.config.network.wifiEnabled ? "1" : "0") : undefined), set: (c, v) => (c.wifiEnabled = v === "1") },
+  { label: "🔵 Bluetooth", help: "bluetooth.enabled", kind: "cfg", sec: "bluetooth", warn: "La radio se reiniciará. Apagado, nadie podrá conectarle el móvil hasta volver a encenderlo (por Remoto o por cable).",
+    opts: [["1", "Encendido"], ["0", "Apagado"]], cur: (r) => (r.config.bluetooth ? (r.config.bluetooth.enabled ? "1" : "0") : undefined), set: (c, v) => (c.enabled = v === "1") },
   { label: "📊 Enviar telemetría cada", help: "telemetry.deviceUpdateInterval", kind: "mod", sec: "telemetry",
     opts: iv, cur: (r) => r.module.telemetry?.deviceUpdateInterval, set: (c, v) => (c.deviceUpdateInterval = Number(v)) },
 ];
@@ -366,7 +373,7 @@ function syncQset(el, r) {
     if (known && !sel.dataset.touched) sel.value = q.opts.some(([v]) => String(v) === String(cur)) ? String(cur) : "";
     if (known && sel.value === "" && !q.opts.some(([v]) => String(v) === String(cur))) sel.options[0].textContent = "Otro: " + curTxt;
     const changed = known && sel.value !== "" && sel.value !== String(cur);
-    btn.disabled = !known || !changed;
+    btn.disabled = sel.value === "" || (known && !changed);
     info.textContent = !known ? "sin leer" : changed ? "ahora: " + curTxt : "✓ es el actual";
     info.style.color = changed ? "var(--warn)" : "";
   });
@@ -501,6 +508,14 @@ function command(ctx, num, cmd) {
     nodedb: ["Borrar lista de nodos", () => send(ctx, num, "nodedbReset", 1, { session: true }), `¿Borrar la lista de nodos de ${name}?`],
     factory: ["Restablecer configuración", () => send(ctx, num, "factoryResetConfig", 1, { session: true }), `¿Restablecer TODA la configuración de ${name}? Perderá canales y claves, y podrías perder el acceso remoto.`, true],
   }[cmd];
+  if (cmd === "fav") {
+    const q = prompt(`¿Qué nodo debe ser favorito de ${name}? Escribe su nombre corto o su ID (!xxxxxxxx):`);
+    if (!q) return;
+    const t = q.trim().toLowerCase().replace(/^!/, "");
+    const hit = [...ctx.state.nodes.values()].find((n) => (n.shortName || "").toLowerCase() === t || ctx.hexId(n.num).toLowerCase().replace(/^!/, "") === t || (n.longName || "").toLowerCase() === t);
+    if (!hit) return ctx.toast("No encuentro ese nodo en mi lista");
+    return act(ctx, num, `${ctx.nodeName(hit.num)} favorito de ${name}`, () => send(ctx, num, "setFavoriteNode", hit.num, { session: true }));
+  }
   if (cmd === "forget") {
     const q = prompt(`¿Qué nodo debe olvidar ${name}? Escribe su nombre corto o su ID (!xxxxxxxx):`);
     if (!q) return;
@@ -642,6 +657,16 @@ export function rememberMyRadio(ctx) {
 // Permisos "radio que manda ➜ radio que obedece": [{ boss: clave, bossName, target: num, targetName, t }]
 const LS_PAIRS = "mesh.pairs";
 const pairsGet = () => { try { const v = JSON.parse(localStorage.getItem(LS_PAIRS)); return Array.isArray(v) ? v : []; } catch { return []; } };
+// Al leer la Seguridad de un nodo remoto se apuntan sus permisos (claves admin) en «Permisos activos»,
+// aunque se hubieran dado por otro camino (otra radio, otra app).
+export function learnPairs(ctx, target, sec) {
+  const keys = (sec?.adminKey || []).filter((k) => k?.length === 32).map((k) => b64(k));
+  const n = ctx.state.nodes.get(target), tname = n?.shortName || n?.longName || ctx.hexId(target);
+  const mine = lsGet(LS_MINE), nameOf = (k) => Object.values(mine).find((v) => v.key === k)?.name;
+  const pairs = pairsGet().filter((p) => p.target !== target || keys.includes(p.boss));
+  for (const k of keys) if (!pairs.some((p) => p.target === target && p.boss === k)) pairs.push({ boss: k, bossName: nameOf(k) || "Clave " + k.slice(0, 6) + "…", target, targetName: tname, t: Date.now() });
+  pairsSet(pairs);
+}
 const pairsSet = (v) => { try { localStorage.setItem(LS_PAIRS, JSON.stringify(v)); } catch {} };
 
 export function renderRemoteTab(ctx) {
@@ -712,7 +737,7 @@ export function renderRemoteTab(ctx) {
       : `<p class="mut">Aún no hay claves guardadas.</p>`}</div>
     <div class="btns"><input class="mono savekey" placeholder="Pega una clave pública para guardarla" style="flex:1;min-width:220px"><button class="small savepasted">Guardar clave</button></div>
     <p class="mut">Clave pública de <b>${ctx.esc(myName)}</b>: <code class="mono">${myKey || "—"}</code> ${myKey ? `<button class="small copykey">Copiar</button>` : ""}</p>
-    <div class="btns"><select class="rother"><option value="">Mandar órdenes a otro nodo de la malla…</option>${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.longName || "").localeCompare(b.longName || "")).map((n) => `<option value="${n.num}">${ctx.esc(n.longName || ctx.hexId(n.num))}</option>`).join("")}</select><button class="small radmother">🛠️ Mandar órdenes</button></div>
+    <div class="btns"><input class="rother" list="rotherList" placeholder="Escribe o elige el nodo (nombre corto, largo o !id)" style="flex:1;min-width:14em"><datalist id="rotherList">${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.shortName || a.longName || "~").localeCompare(b.shortName || b.longName || "~", "es", { sensitivity: "base" })).map((n) => `<option value="${ctx.esc(n.shortName || ctx.hexId(n.num))}">${ctx.esc((n.longName || "") + " · " + ctx.hexId(n.num))}</option>`).join("")}</datalist><button class="small radmother">🛠️ Mandar órdenes</button></div>
   </details>`;
 
   const sel = el.querySelector(".rboss"), give = el.querySelector(".rgive"), paste = el.querySelector(".ra-paste");
@@ -783,9 +808,14 @@ export function renderRemoteTab(ctx) {
   el.querySelectorAll("[data-delsaved]").forEach((b) => (b.onclick = () => { const v = mine[b.dataset.delsaved]; if (!confirm(`¿Borrar la clave guardada de ${v.name}? (No cambia los permisos ya dados en las radios.)`)) return; delete mine[b.dataset.delsaved]; lsSet(LS_MINE, mine); renderRemoteTab(ctx); }));
   el.querySelectorAll("[data-rensaved]").forEach((b) => (b.onclick = () => { const v = mine[b.dataset.rensaved]; const n = prompt("Nombre para esta clave:", v.name); if (!n) return; v.name = n.trim(); lsSet(LS_MINE, mine); renderRemoteTab(ctx); }));
   el.querySelector(".radmother").onclick = () => {
-    const v = el.querySelector(".rother").value;
-    if (!v) return ctx.toast("Elige un nodo");
-    openRemote(ctx, Number(v));
+    const v = el.querySelector(".rother").value.trim().toLowerCase();
+    if (!v) return ctx.toast("Escribe o elige un nodo");
+    const all = [...s.nodes.values()].filter((n) => n.num !== s.myNum);
+    const hit = all.find((n) => ctx.hexId(n.num).toLowerCase() === v || ctx.hexId(n.num).toLowerCase() === "!" + v)
+      || all.find((n) => (n.shortName || "").toLowerCase() === v) || all.find((n) => (n.longName || "").toLowerCase() === v)
+      || (() => { const m = all.filter((n) => ((n.shortName || "") + " " + (n.longName || "")).toLowerCase().includes(v)); return m.length === 1 ? m[0] : null; })();
+    if (!hit) return ctx.toast("No encuentro ese nodo (o hay varios con ese nombre): escribe el nombre corto completo o su !id");
+    openRemote(ctx, hit.num);
   };
 }
 

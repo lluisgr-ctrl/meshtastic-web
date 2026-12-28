@@ -557,15 +557,45 @@ function saveBar(ctx, fn, label = "Guardar en la radio") {
 }
 
 // Envía cambios de administración en una transacción (begin → cambios → commit).
-async function adminBatch(ctx, writes, mayReboot) {
+export async function adminBatch(ctx, writes, mayReboot) {
   const d = ctx.state.device;
+  // El firmware (AdminModule::handleSetModuleConfig) corta el Bluetooth en cuanto recibe la config de MQTT, aunque
+  // esté dentro de una edición: lo que venga detrás (incluido el «guardar») se pierde y la radio se queda con el
+  // MQTT puesto solo en memoria, sin arrancarlo. Por eso el MQTT va el último y el «guardar» se manda al reconectar.
+  let mq = null;
+  const orig = d.setModuleConfig.bind(d);
+  let mqP = null;
+  d.setModuleConfig = (mc) => mc?.payloadVariant?.case === "mqtt" ? (mqP = new Promise((res) => { mq = { mc, res }; })) : orig(mc);
   const ps = [d.beginEditSettings()];
-  for (const w of writes) ps.push(w());
-  ps.push(d.commitEditSettings());
+  try { for (const w of writes) ps.push(w()); } finally { d.setModuleConfig = orig; }
+  if (!mq) {
+    ps.push(d.commitEditSettings());
+  } else {
+    await Promise.race([Promise.allSettled(ps.filter((p) => p !== mqP)), new Promise((r) => setTimeout(r, 15000))]);
+    markPendingCommit(ctx);
+    const sent = orig(mq.mc).catch(() => {});
+    await Promise.race([sent, new Promise((r) => setTimeout(r, 4000))]);
+    mq.res();
+  }
   const res = await Promise.allSettled(ps);
   const bad = res.find((r) => r.status === "rejected");
   if (bad) throw bad.reason;
   return mayReboot ? "Guardado ✓ La radio puede reiniciarse y reconectarse." : "Guardado ✓";
+}
+
+const pcKey = (n) => "mesh.pendingCommit." + n;
+function markPendingCommit(ctx) { const n = ctx.state.myNum; if (n) localStorage.setItem(pcKey(n), String(Date.now())); }
+// Al volver a conectar tras un cambio de MQTT: se manda el «guardar» que el corte de Bluetooth impidió.
+export async function finishPendingCommit(ctx) {
+  const s = ctx.state, n = s.myNum; if (!n || !s.device) return false;
+  const t = Number(localStorage.getItem(pcKey(n)) || 0);
+  if (!t) return false;
+  localStorage.removeItem(pcKey(n));
+  if (Date.now() - t > 30 * 60e3) return false;
+  try { await Promise.race([s.device.commitEditSettings(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+  ctx.toast("💾 Guardando los cambios en la radio. Se reinicia y vuelve en unos segundos.");
+  ctx.addLog("💾 Cambios de MQTT guardados en la radio (se reinicia)");
+  return true;
 }
 
 function errText(e) {
