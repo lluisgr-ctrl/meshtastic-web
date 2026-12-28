@@ -557,7 +557,7 @@ function saveBar(ctx, fn, label = "Guardar en la radio") {
 }
 
 // Envía cambios de administración en una transacción (begin → cambios → commit).
-async function adminBatch(ctx, writes, mayReboot) {
+export async function adminBatch(ctx, writes, mayReboot) {
   const d = ctx.state.device;
   const ps = [d.beginEditSettings()];
   for (const w of writes) ps.push(w());

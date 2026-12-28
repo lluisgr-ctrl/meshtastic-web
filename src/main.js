@@ -38,6 +38,7 @@ import { parseOfficialBackup, mergeConvs } from "./importer.js";
 import { exportFavorites, importFavoritesFile, exportChannels, importChannelsFile } from "./favorites.js";
 import { openQrImport } from "./qrchannels.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
+import { MqttBridge, proxyAvailable } from "./mqttproxy.js";
 
 const BROADCAST = 0xffffffff;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -200,6 +201,10 @@ class Panel {
         if (on && !h) return this.toast("Elige el nodo de casa");
         this.homeAsk(`HOMEF=${on ? 1 : 0},${h || "0"},${this.q(".hfCut").value}`);
       };
+    } }
+    { const g = this.q(".netGrp"); if (g) {
+      g.addEventListener("toggle", () => g.open && this.renderNetProxy());
+      this.q(".mpOn").onchange = (e) => this.setNetProxy(e.target.checked);
     } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
@@ -520,9 +525,11 @@ class Panel {
     const d = new MeshDevice(transport);
     d.log.settings.minLevel = 7; // silencia el logger interno (versión Node)
     d.log.settings.type = "hidden";
+    this.state.mqttBridge?.stop();
     const keep = { convs: this.state.convs, current: this.state.current, log: this.state.log, tab: this.state.tab };
     this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
     const s = this.state, ev = d.events;
+    ev.onFromRadio.subscribe((fr) => { if (fr.payloadVariant?.case === "mqttClientProxyMessage") s.mqttBridge?.fromRadio(fr.payloadVariant.value); });
     if (kind === "wifi") transport.onBack = () => {
       if (this.state !== s) return;
       this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
@@ -567,6 +574,7 @@ class Panel {
       if (st === 7 && localStorage.getItem("mesh.phoneGps." + s.myNum) && !this.pgps) this.startPhoneGps();
       if (st === 7) { this.loadFirstSeen(); this.loadSig(); this.loadTrail(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
+      if (st === 7 || st === 2) this.syncNetProxy();
       this.renderAll();
     });
     const touch = () => { s.cfgT = Date.now(); };
@@ -1563,7 +1571,9 @@ class Panel {
     this.q(".btnReconn").hidden = !this.last;
     this.q(".pname").textContent = s.myNum ? this.shortName(s.myNum) : "Radio sin conectar";
     this.q(".pname").title = s.myNum ? this.longName(s.myNum) + " · " + hexId(s.myNum) : "";
-    this.q(".pkind").textContent = s.device ? KINDS[s.kind] || "" : "";
+    this.q(".pkind").textContent = s.device ? (KINDS[s.kind] || "") + (s.mqttBridge ? (s.mqttBridge.state === "on" ? " · 🌐" : " · 🌐…") : "") : "";
+    this.q(".pkind").title = s.mqttBridge ? "🌐 Internet por el móvil: " + ({ on: "funcionando", connecting: "conectando…", retry: "sin conexión, reintentando", error: "error: " + s.mqttBridge.why }[s.mqttBridge.state] || s.mqttBridge.state) : "";
+    if (this.q(".netGrp")?.open) this.renderNetProxy();
     this.q(".btnClose").hidden = app.panels.length < 2;
     this.renderSelfStats();
     // Activos (oídos en las últimas 2 h) / totales, igual que en la barra de estado; en los tres modos.
@@ -2478,6 +2488,53 @@ class Panel {
   // Mi ficha de usuario CON mi clave pública: sin la clave, el otro nodo no puede cifrarme privados
   // (y las bases MeshTerminal no contestan a quien no tiene clave).
   // 🏠 Filtro de casa: lista de nodos para elegir el de casa (favoritos primero).
+  // 🌐 Internet por el móvil (MQTT client proxy): la radio llega al servidor MQTT a través de la app.
+  netProxyOn() { const m = this.state.moduleConfig?.mqtt; return !!(m?.enabled && m?.proxyToClientEnabled); }
+  syncNetProxy() {
+    const s = this.state, want = proxyAvailable && s.device && s.status === 7 && this.netProxyOn();
+    if (want) { if (!s.mqttBridge) { s.mqttBridge = new MqttBridge(this); s.mqttBridge.start(); } }
+    else if (s.mqttBridge) { s.mqttBridge.stop(); s.mqttBridge = null; }
+    this.renderAll();
+  }
+  renderNetProxy() {
+    const s = this.state, b = s.mqttBridge, cb = this.q(".mpOn"), st = this.q(".mpSt");
+    if (!cb) return;
+    cb.checked = this.netProxyOn(); cb.disabled = !proxyAvailable || s.status !== 7;
+    st.textContent = !proxyAvailable ? "Solo en la app Android (APK): el navegador no puede abrir esa conexión."
+      : s.status !== 7 ? "Conecta la radio."
+      : !b ? (this.netProxyOn() ? "Activado en la radio." : "Apagado.")
+      : ({ on: `✅ Funcionando · ${b.sent} enviados a internet, ${b.recv} recibidos`, connecting: "⏳ Conectando con el servidor…", retry: "⚠️ Sin internet, reintentando… " + (b.why || ""), error: "❌ " + b.why }[b.state] || "");
+  }
+  async setNetProxy(on) {
+    const s = this.state, P = Protobuf;
+    if (!proxyAvailable) return this.toast("Solo en la app Android (APK)");
+    if (s.status !== 7) return this.toast("Conecta la radio primero");
+    const cur = s.moduleConfig?.mqtt;
+    const m = cur ? clone(P.ModuleConfig.ModuleConfig_MQTTConfigSchema, cur) : create(P.ModuleConfig.ModuleConfig_MQTTConfigSchema);
+    const writes = [];
+    if (on) {
+      Object.assign(m, { enabled: true, proxyToClientEnabled: true, tlsEnabled: false, encryptionEnabled: true });
+      if (!m.address) m.address = "mqtt.meshtastic.org";
+      if (m.address === "mqtt.meshtastic.org") { if (!m.username) m.username = "meshdev"; if (!m.password) m.password = "large4cats"; }
+      if (!m.root) m.root = "msh/EU_868";
+      // El canal principal (Clan G) con subida y bajada: es el que comparte con las bases (TERR).
+      const ch = s.channelsRaw.get(0);
+      if (ch?.settings && !(ch.settings.uplinkEnabled && ch.settings.downlinkEnabled)) {
+        const nc = clone(P.Channel.ChannelSchema, ch); nc.settings.uplinkEnabled = true; nc.settings.downlinkEnabled = true;
+        writes.push(() => s.device.setChannel(nc));
+      }
+    } else {
+      m.proxyToClientEnabled = false;
+      if (!s.config.network?.wifiEnabled) m.enabled = false; // con WiFi propia la radio sigue con su MQTT
+    }
+    writes.unshift(() => s.device.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: "mqtt", value: m } })));
+    if (!confirm(on ? "Se activa el MQTT de la radio a través de este móvil (servidor " + m.address + ") y la subida/bajada del canal principal. La radio se reiniciará. ¿Seguir?" : "Se apaga Internet por el móvil. La radio se reiniciará. ¿Seguir?")) { this.renderNetProxy(); return; }
+    try { await Adv.adminBatch(this, writes, true); } catch (e) { this.toast("La radio no confirmó: " + (e?.message || e)); this.renderNetProxy(); return; }
+    s.moduleConfig.mqtt = m;
+    this.toast(on ? "🌐 Activado. La radio se reinicia; al reconectar, la app hace de puente." : "🌐 Apagado.");
+    this.addLog(on ? "🌐 Internet por el móvil activado en la radio" : "🌐 Internet por el móvil apagado");
+    this.syncNetProxy();
+  }
   fillHomeSel() {
     const s = this.state, sel = this.q(".hfHome"); if (!sel) return;
     const keep = sel.value || (s.homeF?.home || "");
