@@ -206,6 +206,13 @@ class Panel {
       g.addEventListener("toggle", () => g.open && this.renderNetProxy());
       this.q(".mpOn").onchange = (e) => this.setNetProxy(e.target.checked);
       this.q(".mpAll").onclick = () => this.netFixChans();
+      this.q(".mpSave").onclick = async () => {
+        const s = this.state; if (s.status !== 7) return this.toast("Conecta la radio primero");
+        if (!confirm("Se guardan en la radio los cambios pendientes y se reinicia. ¿Seguir?")) return;
+        try { await Promise.race([s.device.commitEditSettings(), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+        this.toast("💾 Guardado. La radio se reinicia y vuelve en unos segundos.");
+        this.addLog("💾 Guardar y reiniciar (Internet por el móvil)");
+      };
     } }
     this.q(".btnNotif").onclick = () => window.Notification?.requestPermission().then((p) => this.toast(p === "granted" ? "Notificaciones activadas" : "Notificaciones bloqueadas"));
     this.q(".composer .cmdConv").onclick = (e) => { e.stopPropagation(); if (this.state.current?.startsWith("dm:")) openBaseCmds(this, Number(this.state.current.split(":")[1])); };
@@ -576,6 +583,7 @@ class Panel {
       if (st === 7) { this.loadFirstSeen(); this.loadSig(); this.loadTrail(); Rem.rememberMyRadio(this); this.syncTime(); setTimeout(() => this.flushQueue(), 2500); setTimeout(() => this.fetchMissingChannels(), 2000); }
       if (st === 2) this.q(".rmodal")?.remove();
       if (st === 7 || st === 2) this.syncNetProxy();
+      if (st === 7) Adv.finishPendingCommit(this);
       this.renderAll();
     });
     const touch = () => { s.cfgT = Date.now(); };
@@ -2519,6 +2527,7 @@ class Panel {
     if (!cb) return;
     cb.checked = this.netProxyOn(); cb.disabled = !proxyAvailable || s.status !== 7;
     const miss = proxyAvailable && s.status === 7 && this.netProxyOn() ? this.netMissing() : [], ab = this.q(".mpAll");
+    const sv = this.q(".mpSaveRow"); if (sv) sv.hidden = !(proxyAvailable && s.status === 7 && this.netProxyOn());
     if (ab) { ab.parentElement.hidden = !miss.length; this.q(".mpMiss").textContent = miss.map((c) => this.netChName(c)).join(", "); }
     st.textContent = !proxyAvailable ? "Solo en la app Android (APK): el navegador no puede abrir esa conexión."
       : s.status !== 7 ? "Conecta la radio."
