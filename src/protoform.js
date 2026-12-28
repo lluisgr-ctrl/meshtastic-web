@@ -21,6 +21,8 @@ const LABELS = {
   username: "Usuario", password: "Contraseña", encryptionEnabled: "Cifrado", jsonEnabled: "JSON",
   root: "Tema raíz", deviceUpdateInterval: "Telemetría dispositivo cada (s)",
   environmentUpdateInterval: "Telemetría ambiental cada (s)", environmentMeasurementEnabled: "Sensores ambientales",
+  uplinkEnabled: "Subida a MQTT (uplink)", downlinkEnabled: "Bajada de MQTT (downlink)", name: "Nombre", psk: "Clave (PSK)",
+  proxyToClientEnabled: "MQTT por el móvil (proxy)", tlsEnabled: "TLS", mapReportingEnabled: "Informar al mapa",
   serialEnabled: "Consola serie", tzdef: "Zona horaria (POSIX)", ledHeartbeatDisabled: "Desactivar LED de latido",
 };
 
