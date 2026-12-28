@@ -63,7 +63,7 @@ export function openBaseCmds(ctx, num) {
       extra.querySelector(".bOk").onclick = () => send(c);
     } else {
       const opts = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.num !== num)
-        .sort((a, b) => (a.shortName || a.longName || "~").localeCompare(b.shortName || b.longName || "~", "es", { sensitivity: "base" }))
+        .sort((a, b) => (b.lastHeard || 0) - (a.lastHeard || 0))
         .map((n) => `<option value="${esc(n.shortName || n.longName || "")}">${esc(ctx.nodeName(n.num))}${n.longName && n.longName !== n.shortName ? " · " + esc(n.longName) : ""}</option>`).join("");
       extra.innerHTML = `<p>${ico} ${esc(lbl.replace("…", ""))}: <input class="bcName" list="bcNodes" placeholder="nombre del nodo" style="width:11em"><datalist id="bcNodes">${opts}</datalist> <button class="small primary bGo">Enviar</button></p>`;
       const inp = extra.querySelector(".bcName");
