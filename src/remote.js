@@ -56,7 +56,8 @@ function onAdmin(ctx, from, msg) {
   if (msg.sessionPasskey?.length) { r.passkey = msg.sessionPasskey; r.passkeyT = Date.now(); }
   const v = msg.payloadVariant;
   switch (v.case) {
-    case "getConfigResponse": if (v.value.payloadVariant.case) r.config[v.value.payloadVariant.case] = v.value.payloadVariant.value; break;
+    case "getConfigResponse": if (v.value.payloadVariant.case) r.config[v.value.payloadVariant.case] = v.value.payloadVariant.value;
+      if (v.value.payloadVariant.case === "security") learnPairs(ctx, from, v.value.payloadVariant.value); break;
     case "getModuleConfigResponse": if (v.value.payloadVariant.case) r.module[v.value.payloadVariant.case] = v.value.payloadVariant.value; break;
     case "getOwnerResponse": r.owner = v.value; break;
     case "getChannelResponse": r.channels.set(v.value.index, v.value); break;
@@ -656,6 +657,16 @@ export function rememberMyRadio(ctx) {
 // Permisos "radio que manda ➜ radio que obedece": [{ boss: clave, bossName, target: num, targetName, t }]
 const LS_PAIRS = "mesh.pairs";
 const pairsGet = () => { try { const v = JSON.parse(localStorage.getItem(LS_PAIRS)); return Array.isArray(v) ? v : []; } catch { return []; } };
+// Al leer la Seguridad de un nodo remoto se apuntan sus permisos (claves admin) en «Permisos activos»,
+// aunque se hubieran dado por otro camino (otra radio, otra app).
+export function learnPairs(ctx, target, sec) {
+  const keys = (sec?.adminKey || []).filter((k) => k?.length === 32).map((k) => b64(k));
+  const n = ctx.state.nodes.get(target), tname = n?.shortName || n?.longName || ctx.hexId(target);
+  const mine = lsGet(LS_MINE), nameOf = (k) => Object.values(mine).find((v) => v.key === k)?.name;
+  const pairs = pairsGet().filter((p) => p.target !== target || keys.includes(p.boss));
+  for (const k of keys) if (!pairs.some((p) => p.target === target && p.boss === k)) pairs.push({ boss: k, bossName: nameOf(k) || "Clave " + k.slice(0, 6) + "…", target, targetName: tname, t: Date.now() });
+  pairsSet(pairs);
+}
 const pairsSet = (v) => { try { localStorage.setItem(LS_PAIRS, JSON.stringify(v)); } catch {} };
 
 export function renderRemoteTab(ctx) {
@@ -726,7 +737,7 @@ export function renderRemoteTab(ctx) {
       : `<p class="mut">Aún no hay claves guardadas.</p>`}</div>
     <div class="btns"><input class="mono savekey" placeholder="Pega una clave pública para guardarla" style="flex:1;min-width:220px"><button class="small savepasted">Guardar clave</button></div>
     <p class="mut">Clave pública de <b>${ctx.esc(myName)}</b>: <code class="mono">${myKey || "—"}</code> ${myKey ? `<button class="small copykey">Copiar</button>` : ""}</p>
-    <div class="btns"><select class="rother"><option value="">Mandar órdenes a otro nodo de la malla…</option>${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.longName || "").localeCompare(b.longName || "")).map((n) => `<option value="${n.num}">${ctx.esc(n.longName || ctx.hexId(n.num))}</option>`).join("")}</select><button class="small radmother">🛠️ Mandar órdenes</button></div>
+    <div class="btns"><select class="rother"><option value="">Mandar órdenes a otro nodo de la malla…</option>${[...s.nodes.values()].filter((n) => n.num !== s.myNum).sort((a, b) => (a.shortName || a.longName || "~").localeCompare(b.shortName || b.longName || "~")).map((n) => `<option value="${n.num}">${ctx.esc((n.shortName ? n.shortName + " · " : "") + (n.longName || ctx.hexId(n.num)))}</option>`).join("")}</select><button class="small radmother">🛠️ Mandar órdenes</button></div>
   </details>`;
 
   const sel = el.querySelector(".rboss"), give = el.querySelector(".rgive"), paste = el.querySelector(".ra-paste");
