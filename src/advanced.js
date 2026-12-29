@@ -558,7 +558,10 @@ function saveBar(ctx, fn, label = "Guardar en la radio") {
 }
 
 // Envía cambios de administración en una transacción (begin → cambios → commit).
-export async function adminBatch(ctx, writes, mayReboot) {
+const isTimeout = (e) => e?.error === P.Mesh.Routing_Error.TIMEOUT;
+// paced: espera la confirmación de cada escritura antes de mandar la siguiente. Algunas radios (ESP32-C6) solo guardan
+// 8 respuestas para la app: con muchas escrituras seguidas se pierden confirmaciones aunque el cambio haya entrado.
+export async function adminBatch(ctx, writes, mayReboot, paced) {
   const d = ctx.state.device;
   // El firmware (AdminModule::handleSetModuleConfig) corta el Bluetooth en cuanto recibe la config de MQTT, aunque
   // esté dentro de una edición: lo que venga detrás (incluido el «guardar») se pierde y la radio se queda con el
@@ -567,10 +570,25 @@ export async function adminBatch(ctx, writes, mayReboot) {
   const orig = d.setModuleConfig.bind(d);
   let mqP = null;
   d.setModuleConfig = (mc) => mc?.payloadVariant?.case === "mqtt" ? (mqP = new Promise((res) => { mq = { mc, res }; })) : orig(mc);
-  const ps = [d.beginEditSettings()];
-  try { for (const w of writes) ps.push(w()); } finally { d.setModuleConfig = orig; }
+  const quiet = (p) => { Promise.resolve(p).catch(() => {}); return p; };
+  // Espera la confirmación como mucho 4 s. Si no llega, se sigue: luego se comprueba leyendo la radio.
+  const settle = (p) => quiet(Promise.race([Promise.resolve(p).catch((e) => { if (!isTimeout(e)) throw e; }), new Promise((r) => setTimeout(r, 4000))]));
+  const ps = [quiet(d.beginEditSettings())];
+  try {
+    if (paced) await (ps[0] = settle(ps[0])).catch(() => {});
+    for (const w of writes) {
+      if (ctx.state.device !== d) throw new Error("se ha cortado la conexión con la radio");
+      const p = quiet(w());
+      if (!paced || p === mqP) { ps.push(p); continue; }
+      const w4 = settle(p);
+      ps.push(w4);
+      await w4.catch(() => {});
+    }
+  } finally { d.setModuleConfig = orig; }
   if (!mq) {
-    ps.push(d.commitEditSettings());
+    // Al guardar, la radio corta la conexión y se reinicia: su confirmación se pierde a menudo y no es un fallo.
+    const c = d.commitEditSettings().catch((e) => { if (!isTimeout(e)) throw e; });
+    ps.push(paced ? settle(c) : c);
   } else {
     await Promise.race([Promise.allSettled(ps.filter((p) => p !== mqP)), new Promise((r) => setTimeout(r, 15000))]);
     markPendingCommit(ctx);
@@ -639,7 +657,11 @@ export function openLocalButton(ctx) {
 }
 
 const serCfg = (v) => JSON.parse(JSON.stringify(v ?? null, (_k, x) => (typeof x === "bigint" ? x.toString() : x instanceof Uint8Array ? { base64: b64(x) } : x)));
-const same = (a, b) => JSON.stringify(serCfg(a)) === JSON.stringify(b ?? null);
+// ¿Tiene la radio todo lo que dice la copia? Solo se miran los campos que lleva la copia (p. ej. sin clave privada).
+const has = (a, b) => (b && typeof b === "object" && a && typeof a === "object")
+  ? (Array.isArray(b) ? Array.isArray(a) && a.length === b.length && b.every((x, i) => has(a[i], x)) : Object.keys(b).every((k) => has(a[k], b[k])))
+  : (a ?? null) === (b ?? null);
+const same = (a, b) => has(serCfg(a), b ?? null);
 
 // Convierte lo guardado en el JSON (bigint como texto, bytes como {base64}) de vuelta a un mensaje protobuf.
 function fromSer(desc, o) {
@@ -678,8 +700,11 @@ function openRestore(ctx, data, fname) {
     if (!f || k === "sessionkey" || !v) continue;
     const diff = !same(s.config[k], v), sec = k === "security";
     items.push({ id: "c." + k, kind: "c", key: k, idx: cfgF.indexOf(f), val: v, label: "⚙️ " + (CONFIG_SECTIONS[k] || humanize(k)), diff, def: diff && !(sec && other),
-      note: sec ? (other ? "Incluye la clave privada de OTRA radio: si la marcas, las dos radios tendrán la misma identidad (no recomendable)." : "Incluye la clave privada y las claves de administración de esta radio.") : k === "bluetooth" && diff ? "Cambia el Bluetooth (PIN/modo): puede que tengas que volver a emparejar." : k === "lora" && diff ? "Cambia la radio LoRa (región/frecuencia): si no coincide con tu grupo, dejarás de oírlos." : "",
-      write: () => { const msg = fromSer(f.message, v); return () => s.device.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
+      note: sec ? (!v.privateKey?.base64 ? "Claves de administración. Se conserva la clave privada que ya tiene la radio." : other ? "Incluye la clave privada de OTRA radio: si la marcas, las dos radios tendrán la misma identidad (no recomendable)." : "Incluye la clave privada y las claves de administración de esta radio.") : k === "bluetooth" && diff ? "Cambia el Bluetooth (PIN/modo): puede que tengas que volver a emparejar." : k === "lora" && diff ? "Cambia la radio LoRa (región/frecuencia): si no coincide con tu grupo, dejarás de oírlos." : "",
+      write: () => { const msg = fromSer(f.message, v);
+        // Copia sin clave privada: se conserva la de esta radio (si no, la radio se inventa otra y cambia de identidad).
+        if (sec && !msg.privateKey?.length && s.config.security?.privateKey?.length) { msg.privateKey = s.config.security.privateKey; msg.publicKey = s.config.security.publicKey; }
+        return () => s.device.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: msg } })); } });
   }
   for (const [k, v] of Object.entries(data.modulos || {})) {
     const f = modF.find((x) => x.localName === k);
@@ -708,7 +733,7 @@ function openRestore(ctx, data, fname) {
     const seen = new Set();
     const favs = data.favoritos.map((f) => ({ ...f, num: Number(f.num) >>> 0 })).filter((f) => f.num && f.num !== (s.myNum >>> 0) && !seen.has(f.num) && seen.add(f.num));
     const need = favs.filter((f) => { const n = s.nodes.get(f.num); return !n?.fav || (f.publicKey && (!n.pk?.length || b64(n.pk) !== f.publicKey)); });
-    if (favs.length) items.push({ id: "favs", label: `⭐ Favoritos (${favs.length}): ${favs.map((f) => esc(f.shortName || f.id || "?")).join(", ")}`, diff: need.length > 0, def: need.length > 0,
+    if (favs.length) items.push({ id: "favs", label: `⭐ Favoritos (${favs.length}): ${favs.map((f) => esc(f.shortName || f.id || "?")).join(", ")}`, diff: need.length > 0, def: need.length > 0, nums: need.map((f) => f.num),
       note: need.length ? `${need.length} nuevos o con otra clave. Los que la radio no conoce se añaden como contacto (con su clave pública).` : "",
       write: () => need.flatMap((f) => {
         const n = s.nodes.get(f.num), addC = !n || (f.publicKey && (!n.pk?.length || b64(n.pk) !== f.publicKey));
@@ -741,7 +766,8 @@ function openRestore(ctx, data, fname) {
     out.innerHTML = `<p>⏳ Enviando a la radio…</p>`;
     try {
       const writes = sel.flatMap((it) => [].concat(it.write()));
-      await adminBatch(ctx, writes, true);
+      out.innerHTML = `<p>⏳ Enviando a la radio (${writes.length} partes; puede tardar medio minuto)…</p>`;
+      await adminBatch(ctx, writes, true, true).catch((e) => { if (!isTimeout(e)) throw e; ctx.addLog("La radio no confirmó alguna parte: se comprueba leyendo la radio"); });
       ctx.addLog(`Copia restaurada: ${sel.map((it) => it.id).join(", ")}`);
     } catch (e) { out.innerHTML = `<p class="whyhelp">❌ No se pudo enviar: ${esc(errText(e))}</p>`; go.disabled = false; return; }
     out.innerHTML = `<p>✅ Enviado. ⏳ Esperando a que la radio vuelva y comprobando…</p>`;
@@ -750,7 +776,7 @@ function openRestore(ctx, data, fname) {
     const t0 = Date.now();
     while (!(ctx.state.device && ctx.state.status === 7) && Date.now() - t0 < 90000) await sleep(500);
     const st = ctx.state;
-    if (!(st.device && st.status === 7)) { out.innerHTML = `<p class="whyhelp">✅ Enviado, pero la radio no ha vuelto a conectar para comprobarlo. Reconecta y revisa la configuración.</p>`; return; }
+    if (!(st.device && st.status === 7)) { out.innerHTML = `<p class="whyhelp">✅ Enviado, pero la radio no ha vuelto a conectar para comprobarlo. Reconecta y carga otra vez el archivo: solo saldrá lo que falte.</p>`; return; }
     await sleep(1500);
     for (const it of sel) {
       if (it.kind === "c") { delete st.config[it.key]; st.device.getConfig(it.idx).catch(() => {}); }
@@ -761,13 +787,20 @@ function openRestore(ctx, data, fname) {
     const okOf = (it) => it.kind === "c" ? (st.config[it.key] ? same(st.config[it.key], it.val) : null)
       : it.kind === "m" ? (st.moduleConfig[it.key] ? same(st.moduleConfig[it.key], it.val) : null)
       : it.id === "ch" ? (it.chs.every((c) => st.channelsRaw.get(c.index)) ? it.chs.every((c) => (st.channelsRaw.get(c.index)?.settings?.name || "") === (c.settings?.name || "") && st.channelsRaw.get(c.index)?.role === c.role) : null)
-      : ["canned", "tono", "fixed", "favs"].includes(it.id) ? true
+      : it.id === "favs" ? (it.nums.every((n) => st.nodes.get(n)?.fav) ? true : null)
+      : ["canned", "tono", "fixed"].includes(it.id) ? true
       : (st.myUser ? st.myUser.longName === data.usuario.longName && st.myUser.shortName === data.usuario.shortName : null);
     let res = sel.map(okOf);
     for (let k = 0; k < 40 && res.includes(null); k++) { await sleep(300); res = sel.map(okOf); }
     const good = res.filter((r) => r === true).length;
     out.innerHTML = `<p class="${good === sel.length ? "okbox" : "whyhelp"}">${good === sel.length ? "✅ Comprobado: la radio tiene todo lo restaurado." : `⚠️ Comprobado ${good} de ${sel.length}.`}</p>
       <ul>${sel.map((it, i) => `<li>${res[i] === true ? "✅" : res[i] === null ? "❔ no contestó" : "⚠️ distinto"} ${it.label}</li>`).join("")}</ul>`;
+    if (good !== sel.length) {
+      const b = document.createElement("button");
+      b.className = "primary"; b.textContent = "🔁 Repetir lo que falta";
+      b.onclick = () => openRestore(ctx, data, fname);
+      out.append(b);
+    }
     ctx.addLog(`Restauración comprobada: ${good}/${sel.length}`);
     renderConfig(ctx); ctx.renderAll?.();
   };
