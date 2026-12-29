@@ -4,6 +4,8 @@ import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { TransportWebSerial } from "@meshtastic/transport-web-serial";
 import { TransportHTTP } from "@meshtastic/transport-http";
+import { speedUpHttp } from "./httpfast.js";
+speedUpHttp(TransportHTTP);
 
 // WiFi: la librería da la radio por perdida en cuanto UNA escritura o lectura tarda más de 4-7 s (y @meshtastic/core
 // vacía la cola de envíos). Solo se avisa si la radio lleva 45 s sin contestar. Si fallaron LECTURAS (la radio se
@@ -1693,7 +1695,7 @@ class Panel {
     if (s.kind === "ble" && s.transport?.bleQ) { s.transport.onQ = () => this.renderBleQ(); this.renderBleQ(); }
   }
 
-  // WiFi: la radio dice su señal WiFi (RSSI) en http://IP/json/report. Se pregunta cada 20 s mientras siga conectada.
+  // WiFi: la radio dice su señal WiFi (RSSI) en http://IP/json/report. Se pregunta cada 60 s (a la radio le cuesta prepararlo).
   watchWifi(s, addr) {
     const tick = async () => {
       if (this.state !== s || !s.device) return;
@@ -1704,15 +1706,15 @@ class Panel {
         const j = await r.json(), rssi = Number(j?.data?.wifi?.rssi);
         s.wifiQ = { rssi: Number.isFinite(rssi) && rssi < 0 ? rssi : null, t: Date.now() };
       } catch { s.wifiQ = { ...(s.wifiQ || {}), err: true }; }
-      if (this.state === s) { const el = this.q(".selfstats .wifiq"); if (el) el.outerHTML = this.wifiQHtml(); setTimeout(tick, 20000); }
+      if (this.state === s) { const el = this.q(".selfstats .wifiq"); if (el) el.outerHTML = this.wifiQHtml(); setTimeout(tick, 60000); }
     };
-    setTimeout(tick, 1500);
+    setTimeout(tick, 6000);
   }
   wifiQHtml() {
     const q = this.state.wifiQ, r = q?.rssi;
     if (r == null) return `<span class="wifiq bleq q" title="${q?.err ? "La radio no ha dicho su señal WiFi (puede que su firmware no tenga la página /json/report)." : "Preguntando a la radio su señal WiFi…"}">WiFi</span>`;
     const [cls, bars, txt] = r >= -60 ? ["good", 4, "muy buena"] : r >= -67 ? ["good", 3, "buena"] : r >= -75 ? ["mid", 2, "justa"] : ["bad", 1, "débil"];
-    return `<span class="wifiq bleq ${cls}" title="Señal WiFi de la radio con tu router: ${r} dBm (${txt}).\nMejor cuanto más cerca de 0: por encima de -60 muy buena, -67 buena, -75 justa, por debajo débil (se corta).\nSe actualiza cada 20 s.">WiFi <span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= bars ? "on" : ""}"></i>`).join("")}</span> ${r}</span>`;
+    return `<span class="wifiq bleq ${cls}" title="Señal WiFi de la radio con tu router: ${r} dBm (${txt}).\nMejor cuanto más cerca de 0: por encima de -60 muy buena, -67 buena, -75 justa, por debajo débil (se corta).\nSe actualiza cada minuto.">WiFi <span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= bars ? "on" : ""}"></i>`).join("")}</span> ${r}</span>`;
   }
 
   // Punto de calidad del Bluetooth: verde < 300 ms, amarillo < 1 s, rojo si va muy lenta o no responde.
