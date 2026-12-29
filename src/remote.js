@@ -504,7 +504,7 @@ function command(ctx, num, cmd) {
     reboot: ["Reiniciar", () => send(ctx, num, "rebootSeconds", 5, { session: true }), `¿Reiniciar ${name}?`],
     shutdown: ["Apagar", () => send(ctx, num, "shutdownSeconds", 5, { session: true }), `¿Apagar ${name}? Alguien tendrá que encenderlo a mano.`],
     rmfixed: ["Quitar posición fija", () => send(ctx, num, "removeFixedPosition", true, { session: true }), `¿Quitar la posición fija de ${name}?`],
-    forgetme: ["Olvidar a " + ctx.nodeName(ctx.state.myNum), () => send(ctx, num, "removeByNodenum", ctx.state.myNum, { session: true }), `¿Que ${name} olvide a ${ctx.nodeName(ctx.state.myNum)}?\n\nLa borrará de su lista de nodos (con su clave guardada). Después, haced un Ping para que se vuelvan a presentar con la clave nueva.`],
+    forgetme: ["Olvidar a " + ctx.nodeName(ctx.state.myNum), () => (ctx.cardMark?.(num, { bad: Date.now() }), send(ctx, num, "removeByNodenum", ctx.state.myNum, { session: true })), `¿Que ${name} olvide a ${ctx.nodeName(ctx.state.myNum)}?\n\nLa borrará de su lista de nodos (con su clave guardada). Después, haced un Ping para que se vuelvan a presentar con la clave nueva.`],
     nodedb: ["Borrar lista de nodos", () => send(ctx, num, "nodedbReset", 1, { session: true }), `¿Borrar la lista de nodos de ${name}?`],
     factory: ["Restablecer configuración", () => send(ctx, num, "factoryResetConfig", 1, { session: true }), `¿Restablecer TODA la configuración de ${name}? Perderá canales y claves, y podrías perder el acceso remoto.`, true],
   }[cmd];

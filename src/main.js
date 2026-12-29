@@ -907,6 +907,7 @@ class Panel {
     const s = this.state;
     const mine = p.from === s.myNum;
     const msg = { id: p.id, from: p.from, to: p.to, channel: p.channel, text: p.data, time: p.rxTime ? +p.rxTime : Date.now(), mine, status: mine ? "sending" : "rx" };
+    if (!mine && p.to === this.state.myNum) this.cardMark(p.from, { ok: Date.now() }); // nos escribe: nos conoce
     const rx = !mine && s.rxInfo?.get(p.id);
     if (rx) Object.assign(msg, { snr: rx.snr, rssi: rx.rssi, hops: rx.hops, mqtt: rx.mqtt, relay: rx.relay });
     if (!mine && msg.hops === undefined && s.nodes.get(p.from)?.hops !== undefined) { msg.hops = s.nodes.get(p.from).hops; msg.hopsApprox = true; }
@@ -1447,9 +1448,11 @@ class Panel {
     const [type, val] = key.split(":");
     const dest = type === "dm" ? Number(val) : "broadcast";
     const channel = type === "ch" ? Number(val) : 0;
-    // Órdenes a bases (/test, /bat…): la base solo contesta si guarda nuestra clave pública. Antes de la orden
-    // le mandamos nuestra ficha (NODEINFO, sin pedir respuesta), como mucho una vez cada 30 min por nodo.
-    if (type === "dm" && !emoji && text.startsWith("/")) await this.sendMyInfo(dest);
+    // Órdenes a bases (/test, /bat…): la base solo contesta si guarda nuestra clave pública. Si no consta que nos
+    // conoce, antes de la orden le mandamos nuestra ficha (y eso tarda unos segundos); si nos conoce, la orden sale ya.
+    const order = type === "dm" && !emoji && text.startsWith("/");
+    if (order && !this.knowsMe(dest)) await this.sendMyInfo(dest);
+    if (order) this.watchOrder(dest);
     try {
       const pid = s.device.sendText(text, dest, true, channel, replyId, emoji);
       const last = (s.convs[key] || []).filter((x) => x.mine).pop();
@@ -2700,11 +2703,31 @@ class Panel {
     return create(P.Mesh.UserSchema, { id: me.userId || hexId(s.myNum), longName: me.longName || "", shortName: me.shortName || "", hwModel: me.hwModel || 0, role: me.role || 0, publicKey: pk });
   }
 
+  // ¿Tiene ese nodo nuestra ficha? Sí, si la confirmó o nos escribió en las últimas 24 h y después no ha fallado una orden.
+  cardMark(num, v) {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem("mesh.cardOk") || "{}") || {}; } catch {}
+    const k = `${this.state.myNum}>${num}`;
+    if (v) { all[k] = { ...all[k], ...v }; try { localStorage.setItem("mesh.cardOk", JSON.stringify(all)); } catch {} }
+    return all[k] || {};
+  }
+  lastFrom(num) {
+    return (this.state.convs["dm:" + num] || []).reduce((t, m) => (!m.mine && m.time > t ? m.time : t), 0);
+  }
+  knowsMe(num) {
+    const { ok = 0, bad = 0 } = this.cardMark(num), t = ok || this.lastFrom(num);
+    return t > bad && Date.now() - t < 24 * 3600e3;
+  }
+  // Orden sin respuesta en 90 s: quizá la base nos olvidó; la próxima irá con la ficha delante.
+  watchOrder(num) {
+    const t0 = Date.now(), my = this.state.myNum;
+    setTimeout(() => { if (this.state.myNum === my && (this.cardMark(num).ok || 0) < t0) this.cardMark(num, { bad: Date.now() }); }, 90e3);
+  }
+
   // Se manda CON confirmación (wantAck) y se espera a que el nodo la confirme (máx. 25 s) antes de la orden:
   // sin confirmación se perdía por el camino y la base, sin nuestra clave, no contestaba.
   async sendMyInfo(to) {
     const s = this.state, P = Protobuf;
-    // Siempre, antes de cada orden: si la base acaba de olvidarnos (Remoto › Olvidar), necesita la ficha otra vez.
     const id = s.device.generateRandId();
     const pkt = create(P.Mesh.MeshPacketSchema, { payloadVariant: { case: "decoded", value: { payload: toBinary(P.Mesh.UserSchema, this.myUserPb()), portnum: P.Portnums.PortNum.NODEINFO_APP } }, from: s.myNum, to, id, wantAck: true, channel: 0 });
     this.toast(`Mandando mi ficha a ${this.nodeName(to)} antes de la orden…`);
@@ -2713,6 +2736,7 @@ class Panel {
       s.device.sendRaw(toBinary(P.Mesh.ToRadioSchema, create(P.Mesh.ToRadioSchema, { payloadVariant: { case: "packet", value: pkt } })), id).then(() => true, () => false),
       new Promise((r) => setTimeout(() => r(false), 25e3)),
     ]);
+    if (ok) this.cardMark(to, { ok: Date.now() });
     this.addLog(ok ? `${this.nodeName(to)} confirmó mi ficha` : `${this.nodeName(to)} no confirmó mi ficha (mando la orden igualmente)`);
   }
 
