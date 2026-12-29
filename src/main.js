@@ -476,6 +476,9 @@ class Panel {
   // ---------- Conexión ----------
   async connect(kind) {
     if (this.state.device) await this.disconnect();
+    // Si estaba reintentando reconectar sola (radio apagada o lejos), se corta: el usuario elige ahora.
+    clearTimeout(this.reconnTimer);
+    if (this.bleDev && !this.state.device) { try { this.bleDev.gatt?.disconnect(); } catch {} this.bleDev = null; }
     this.usbPort = null; // deja de esperar a la radio USB anterior
     try {
       let transport;
@@ -798,12 +801,14 @@ class Panel {
 
   async reconnect() {
     if (!this.bleDev || this.state.device) return;
+    const dev = this.bleDev;
     try {
-      const t = await TransportWebBluetooth.createFromDevice(this.bleDev);
+      const t = await TransportWebBluetooth.createFromDevice(dev);
+      if (this.bleDev !== dev || this.state.device) { try { dev.gatt?.disconnect(); } catch {} return; } // el usuario eligió otra radio mientras tanto
       fixBle(t, (m) => this.addLog(m));
       this.attach(t, "ble");
       this.toast("Bluetooth reconectado");
-    } catch (e) { this.addLog("Reintento fallido: " + (e?.message || e)); this.scheduleReconnect(); }
+    } catch (e) { if (this.bleDev !== dev) return; this.addLog("Reintento fallido: " + (e?.message || e)); this.scheduleReconnect(); }
   }
 
   // USB en la APK: al reiniciarse la radio (p. ej. al guardar ajustes) el cable se "desenchufa" un momento.
