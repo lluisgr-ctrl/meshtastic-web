@@ -3,7 +3,7 @@
 // encima del Bluetooth nativo (@capacitor-community/bluetooth-le), y Notification encima de
 // notificaciones locales. También arranca un servicio con aviso fijo para seguir conectada en segundo plano.
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { BleClient, BluetoothLe } from "@capacitor-community/bluetooth-le";
+import { BleClient, BluetoothLe, hexStringToDataView, dataViewToHexString } from "@capacitor-community/bluetooth-le";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -23,18 +23,33 @@ const devices = new Map(), discL = new Map();
 let inited = null;
 const init = () => (inited ||= BleClient.initialize({ androidNeverForLocation: true }));
 
+// Una cola por radio (BleClient usa una sola para todas): con dos radios, o con una lectura lenta,
+// los envíos de una ya no esperan a lo que hace la otra.
+const makeQueue = () => { let cur = Promise.resolve(); return (fn) => new Promise((res, rej) => { cur = cur.then(() => fn()).then(res, rej); }); };
+const toDV = (v) => (typeof v === "string" ? hexStringToDataView(v) : v instanceof DataView ? v : new DataView(new ArrayBuffer(0)));
 class Char extends Emitter {
-  constructor(dev, svc, uuid) { super(); this.dev = dev; this.svc = svc; this.uuid = uuid; this.value = null; }
-  async readValue() { const v = await BleClient.read(this.dev.id, this.svc, this.uuid, { timeout: 10000 }); this.value = v; return v; }
+  constructor(dev, svc, uuid) { super(); this.dev = dev; this.svc = String(svc).toLowerCase(); this.uuid = String(uuid).toLowerCase(); this.value = null; }
+  get _a() { return { deviceId: this.dev.id, service: this.svc, characteristic: this.uuid }; }
+  async readValue() { const v = await this.dev.q(async () => toDV((await BluetoothLe.read({ ...this._a, timeout: 10000 })).value)); this.value = v; return v; }
   async writeValue(buf) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf.buffer ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf);
-    await BleClient.write(this.dev.id, this.svc, this.uuid, new DataView(u8.buffer, u8.byteOffset, u8.byteLength), { timeout: 10000 });
+    const hex = dataViewToHexString(new DataView(u8.buffer, u8.byteOffset, u8.byteLength));
+    await this.dev.q(() => BluetoothLe.write({ ...this._a, value: hex, timeout: 10000 }));
   }
   async startNotifications() {
-    await BleClient.startNotifications(this.dev.id, this.svc, this.uuid, (v) => { this.value = v; this._emit("characteristicvaluechanged"); });
+    const key = `notification|${this.dev.id}|${this.svc}|${this.uuid}`;
+    await this.dev.q(async () => {
+      try { await discL.get(key)?.remove(); } catch {}
+      discL.set(key, await BluetoothLe.addListener(key, (ev) => { this.value = toDV(ev?.value); this._emit("characteristicvaluechanged"); }));
+      await BluetoothLe.startNotifications(this._a);
+    });
     return this;
   }
-  async stopNotifications() { try { await BleClient.stopNotifications(this.dev.id, this.svc, this.uuid); } catch {} return this; }
+  async stopNotifications() {
+    const key = `notification|${this.dev.id}|${this.svc}|${this.uuid}`;
+    try { await this.dev.q(async () => { try { await discL.get(key)?.remove(); } catch {} discL.delete(key); await BluetoothLe.stopNotifications(this._a); }); } catch {}
+    return this;
+  }
 }
 class Service {
   constructor(dev, uuid) { this.dev = dev; this.uuid = uuid; }
@@ -51,14 +66,14 @@ class Gatt {
     discL.set(key, await BluetoothLe.addListener(key, () => { this.connected = false; this.device._emit("gattserverdisconnected"); KeepAlive.update?.({}).catch?.(() => {}); }));
     await BluetoothLe.connect({ deviceId: id, timeout: 20000 });
     this.connected = true;
-    try { await BleClient.requestConnectionPriority(this.device.id, 1); } catch {}
+    try { await BluetoothLe.requestConnectionPriority({ deviceId: this.device.id, connectionPriority: 1 }); } catch {}
     return this;
   }
   disconnect() { this.connected = false; BluetoothLe.disconnect({ deviceId: this.device.id }).catch(() => {}); }
   async getPrimaryService(uuid) { return new Service(this.device, uuid); }
 }
 class Device extends Emitter {
-  constructor(id, name) { super(); this.id = id; this.name = name || ""; this.gatt = new Gatt(this); }
+  constructor(id, name) { super(); this.id = id; this.name = name || ""; this.gatt = new Gatt(this); this.q = makeQueue(); }
 }
 const devOf = (d) => { let x = devices.get(d.deviceId); if (!x) devices.set(d.deviceId, (x = new Device(d.deviceId, d.name))); else if (d.name) x.name = d.name; return x; };
 
