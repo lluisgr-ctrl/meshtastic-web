@@ -94,12 +94,19 @@ function openFavImport(ctx, { from, list }, fname) {
   ov.querySelector(".fvAll").onclick = () => boxes().forEach((b) => (b.checked = true));
   const out = ov.querySelector(".rsOut"), go = ov.querySelector(".fvGo");
   go.onclick = async () => {
-    if (!ctx.ready()) return ctx.toast("Conecta una radio primero (estado Lista)");
+    // Basta con estar enlazada y saber su número: una radio nueva (pocos nodos) o por WiFi puede tardar en llegar a «Lista».
+    if (!s.device || !s.myNum || s.status < 5) return ctx.toast("Conecta una radio primero");
     const sel = boxes().filter((b) => b.checked).map((b) => items[b.dataset.i]);
     if (!sel.length) return ctx.toast("No has marcado ninguno");
     go.disabled = true;
-    const send = (pv) => s.device.sendPacket(toBinary(P.Admin.AdminMessageSchema, create(P.Admin.AdminMessageSchema, { payloadVariant: pv })), P.Portnums.PortNum.ADMIN_APP, "self");
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Por WiFi la radio a veces no contesta (o un envío se pierde si tarda): cada orden espera como mucho 10 s y se repite una vez,
+    // en vez de quedarse 1 minuto por favorito esperando una confirmación que no llega.
+    const once = (pv) => Promise.race([
+      s.device.sendPacket(toBinary(P.Admin.AdminMessageSchema, create(P.Admin.AdminMessageSchema, { payloadVariant: pv })), P.Portnums.PortNum.ADMIN_APP, "self"),
+      sleep(10e3).then(() => { throw new Error("sin respuesta"); }),
+    ]);
+    const send = async (pv) => { try { await once(pv); } catch (e) { await sleep(500); await once(pv); } };
     const res = [];
     for (const [k, it] of sel.entries()) {
       out.innerHTML = `<p>⏳ ${k + 1} de ${sel.length}: ${esc(it.f.shortName || it.f.id)}…</p>`;
