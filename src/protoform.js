@@ -58,7 +58,9 @@ export function renderForm(root, schema, value, opts = {}) {
       continue;
     } else if (f.fieldKind === "enum") {
       input = document.createElement("select");
-      for (const v of f.enum.values) input.add(new Option(v.name, v.number, false, v.number === cur));
+      const vals = enumValues(f.enum);
+      for (const v of vals) input.add(new Option(v.name, v.number, false, v.number === cur));
+      if (cur != null && !vals.some((v) => v.number === cur)) input.add(new Option("Valor " + cur, cur, false, true));
       input.dataset.kind = "enum";
     } else if (f.fieldKind === "list" && f.listKind === "scalar") {
       input = document.createElement("input");
@@ -115,3 +117,7 @@ function parseScalar(t, s) {
 }
 
 export { b64, unb64 };
+
+// Valores que el firmware ya tiene y la librería @meshtastic/core 2.6.7 todavía no (p. ej. rol CLIENT_BASE = 12, firmware 2.7).
+export const EXTRA_ENUM = { "meshtastic.Config.DeviceConfig.Role": [{ name: "CLIENT_BASE", number: 12 }] };
+export const enumValues = (e) => [...e.values, ...(EXTRA_ENUM[e.typeName] || []).filter((x) => !e.values.some((v) => v.number === x.number))];

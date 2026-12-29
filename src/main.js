@@ -2812,7 +2812,7 @@ function nodePreview(panel, el) {
   if (!npv) { npv = document.createElement("div"); npv.className = "npreview"; document.body.append(npv); }
   const me = s.nodes.get(s.myNum) || {}, rc = reach(n);
   const hw = n.hwModel ? HW_MODELS[n.hwModel] || Protobuf.Mesh.HardwareModel[n.hwModel] : "";
-  const role = n.role != null ? Protobuf.Config.Config_DeviceConfig_Role[n.role] : "";
+  const role = n.role != null ? Protobuf.Config.Config_DeviceConfig_Role[n.role] || { 12: "CLIENT_BASE" }[n.role] || "" : "";
   const km = me.lat && n.lat ? distKm(me.lat, me.lon, n.lat, n.lon) : null;
   const rows = [
     hw ? "📟 " + esc(prettyHw(hw)) + (role ? " · " + esc(ROLES[role]?.[0] || role) : "") : role ? esc(ROLES[role]?.[0] || role) : "",

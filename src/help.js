@@ -1,3 +1,4 @@
+import { enumValues } from "./protoform.js";
 // Ayudas (icono ℹ️) de la pantalla Configuración. Clave "sección.campo" o solo "campo".
 // ENUM_HELP explica cada opción de las listas desplegables.
 
@@ -306,6 +307,7 @@ export const ENUM_HELP = {
     LOST_AND_FOUND: "Envía su posición a menudo al canal principal para poder encontrar la radio perdida.",
     TAK_TRACKER: "Como TAK pero envía posición automáticamente.",
     ROUTER_LATE: "Router que repite solo si nadie más lo ha hecho. Para rellenar huecos de cobertura.",
+    CLIENT_BASE: "Base de cliente: radio fija (balcón, tejado) que se comporta como Cliente con todos, pero repite con prioridad, como un router, lo que envían o reciben tus favoritos. Para el nodo de casa. Firmware 2.7 o más nuevo.",
   },
   RebroadcastMode: {
     ALL: "Repite todo lo que oye, incluso de otras redes con otra clave. Recomendado.",
@@ -377,7 +379,7 @@ export function helpHtml(key, field, enumDesc) {
   if (enumDesc) {
     const short = enumDesc.typeName.split(".").pop();
     const eh = ENUM_HELP[short] || {};
-    const rows = enumDesc.values.filter((v) => eh[v.name]).map((v) => `<li><b>${esc(v.name)}</b>: ${esc(eh[v.name])}</li>`);
+    const rows = enumValues(enumDesc).filter((v) => eh[v.name]).map((v) => `<li><b>${esc(v.name)}</b>: ${esc(eh[v.name])}</li>`);
     if (rows.length) opts = `<ul>${rows.join("")}</ul>`;
   }
   if (!txt && !opts) return "";
