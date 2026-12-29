@@ -338,7 +338,7 @@ const iv = [[0, "Por defecto"], [900, "15 min"], [1800, "30 min"], [3600, "1 hor
 // Cada ajuste: dónde vive (cfg/mod + sección), cómo leerlo y cómo cambiarlo.
 const QSET = [
   { label: "🎭 Rol", help: "device.role", kind: "cfg", sec: "device", warn: "Cambiar el rol hace que el nodo se reinicie.",
-    opts: [[RoleE.CLIENT, "Cliente (normal)"], [RoleE.CLIENT_MUTE, "Cliente silencioso (no repite)"], [RoleE.ROUTER, "Router (repetidor fijo)"], [RoleE.ROUTER_LATE, "Router tardío"], [RoleE.TRACKER, "Localizador (tracker)"], [RoleE.SENSOR, "Sensor"], [RoleE.CLIENT_HIDDEN, "Oculto"]].filter(([v]) => v !== undefined),
+    opts: [[RoleE.CLIENT, "Cliente (normal)"], [RoleE.CLIENT_MUTE, "Cliente silencioso (no repite)"], [RoleE.ROUTER, "Router (repetidor fijo)"], [RoleE.ROUTER_LATE, "Router tardío"], [12, "Base de cliente (repite para tus favoritos)"], [RoleE.TRACKER, "Localizador (tracker)"], [RoleE.SENSOR, "Sensor"], [RoleE.CLIENT_HIDDEN, "Oculto"]].filter(([v]) => v !== undefined),
     cur: (r) => r.config.device?.role ?? r.metadata?.role, set: (c, v) => (c.role = Number(v)) },
   { label: "📶 Preset LoRa", help: "lora.modemPreset", kind: "cfg", sec: "lora", warn: "⚠️ Si el nodo remoto cambia de preset y tu radio no, DEJARÁS DE OÍRLO y perderás el control remoto hasta cambiar el tuyo igual.",
     opts: [[PresetE.LONG_FAST, "Long Fast (por defecto)"], [PresetE.MEDIUM_FAST, "Medium Fast"], [PresetE.MEDIUM_SLOW, "Medium Slow"], [PresetE.LONG_MODERATE, "Long Moderate"], [PresetE.LONG_SLOW, "Long Slow"], [PresetE.SHORT_FAST, "Short Fast"], [PresetE.SHORT_SLOW, "Short Slow"]].filter(([v]) => v !== undefined),
