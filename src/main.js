@@ -543,6 +543,7 @@ class Panel {
     const keep = { convs: this.state.convs, current: this.state.current, log: this.state.log, tab: this.state.tab };
     this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
     const s = this.state, ev = d.events;
+    if (kind === "wifi" && this.last?.addr) this.watchWifi(s, this.last.addr);
     ev.onFromRadio.subscribe((fr) => { if (fr.payloadVariant?.case === "mqttClientProxyMessage") s.mqttBridge?.fromRadio(fr.payloadVariant.value); });
     if (kind === "wifi") transport.onBack = () => {
       if (this.state !== s) return;
@@ -1648,10 +1649,33 @@ class Panel {
     if (air !== undefined) parts.push(`<span title="TX: ${air.toFixed(1)}% del tiempo que mi radio ha estado transmitiendo en la última hora.\nEn Europa (868 MHz) el límite legal es 10%; si se acerca, la radio deja de enviar un rato.">⬆️<span class="lbl"> TX</span> ${air.toFixed(1)}%</span>`);
     const active = [...s.nodes.values()].filter((n) => n.num !== s.myNum && n.lastHeard && Date.now() - n.lastHeard < 2 * 3600e3).length;
     if (s.kind === "ble" && s.transport?.bleQ) { parts.unshift(`<span class="bleq"></span>`); }
+    if (s.kind === "wifi") parts.unshift(this.wifiQHtml());
     if ((s.lora || s.config?.lora)?.txEnabled === false) parts.unshift(`<span class="q r" title="La emisión (TX) de esta radio está APAGADA: recibe pero no envía nada (ni mensajes ni respuestas).\nVuelve a activarla en la pestaña Radio › 📡 Activar emisión.">📴 TX OFF</span>`);
     parts.push(`<span title="Nodos: ${active} se han oído en las últimas 2 horas, de ${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))} que conoce mi radio en total.\nEl primer número son los que probablemente están activos ahora.">👥 ${active}/${Math.max(0, s.nodes.size - (s.nodes.has(s.myNum) ? 1 : 0))}</span>`);
     el.innerHTML = parts.join("");
     if (s.kind === "ble" && s.transport?.bleQ) { s.transport.onQ = () => this.renderBleQ(); this.renderBleQ(); }
+  }
+
+  // WiFi: la radio dice su señal WiFi (RSSI) en http://IP/json/report. Se pregunta cada 20 s mientras siga conectada.
+  watchWifi(s, addr) {
+    const tick = async () => {
+      if (this.state !== s || !s.device) return;
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 6000);
+        const r = await fetch(`http://${addr}/json/report`, { signal: ctl.signal, cache: "no-store" });
+        clearTimeout(to);
+        const j = await r.json(), rssi = Number(j?.data?.wifi?.rssi);
+        s.wifiQ = { rssi: Number.isFinite(rssi) && rssi < 0 ? rssi : null, t: Date.now() };
+      } catch { s.wifiQ = { ...(s.wifiQ || {}), err: true }; }
+      if (this.state === s) { const el = this.q(".selfstats .wifiq"); if (el) el.outerHTML = this.wifiQHtml(); setTimeout(tick, 20000); }
+    };
+    setTimeout(tick, 1500);
+  }
+  wifiQHtml() {
+    const q = this.state.wifiQ, r = q?.rssi;
+    if (r == null) return `<span class="wifiq bleq q" title="${q?.err ? "La radio no ha dicho su señal WiFi (puede que su firmware no tenga la página /json/report)." : "Preguntando a la radio su señal WiFi…"}">WiFi</span>`;
+    const [cls, bars, txt] = r >= -60 ? ["good", 4, "muy buena"] : r >= -67 ? ["good", 3, "buena"] : r >= -75 ? ["mid", 2, "justa"] : ["bad", 1, "débil"];
+    return `<span class="wifiq bleq ${cls}" title="Señal WiFi de la radio con tu router: ${r} dBm (${txt}).\nMejor cuanto más cerca de 0: por encima de -60 muy buena, -67 buena, -75 justa, por debajo débil (se corta).\nSe actualiza cada 20 s.">WiFi <span class="bars">${[1, 2, 3, 4].map((i) => `<i class="${i <= bars ? "on" : ""}"></i>`).join("")}</span> ${r}</span>`;
   }
 
   // Punto de calidad del Bluetooth: verde < 300 ms, amarillo < 1 s, rojo si va muy lenta o no responde.
