@@ -675,6 +675,16 @@ export function renderRemoteTab(ctx) {
   if (!s.device || s.status !== 7) { el.innerHTML = `<p class="empty">Conecta una radio para usar el control remoto.</p>`; return; }
   rememberMyRadio(ctx);
   const mine = lsGet(LS_MINE);
+  // Nombres guardados cuando la radio aún no se conocía («2b37», «!19bd2b37»…): se cambian por su nombre corto en cuanto se sabe.
+  const hexy = (t) => !t || /^!?[0-9a-f]{4,8}$/i.test(t) || /^Clave /.test(t);
+  let renamed = false;
+  for (const [n, v] of Object.entries(mine)) {
+    if (!hexy(v.name)) continue;
+    const node = s.nodes.get(Number(n)) || [...s.nodes.values()].find((x) => x.pk?.length && b64(x.pk) === v.key);
+    const nm = node?.shortName || node?.longName;
+    if (nm && nm !== v.name) { v.name = nm; renamed = true; }
+  }
+  if (renamed) lsSet(LS_MINE, mine);
   const sec = s.config.security;
   const adminKeys = (sec?.adminKey || []).map((k) => b64(k));
   const mk = myPubKey(ctx), myKey = mk?.length ? b64(mk) : null;
