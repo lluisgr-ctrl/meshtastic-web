@@ -10,6 +10,7 @@ import { renderForm, readForm, humanize, b64, unb64 } from "./protoform.js";
 import { attachHelp, HELP } from "./help.js";
 import { renderButtonWizard } from "./buttonwiz.js";
 import { snrHtml, rssiHtml } from "./sigq.js";
+import { favList, contactOf } from "./favorites.js";
 import { securityHelper, rememberMyRadio } from "./remote.js";
 import { parseMeshUrl } from "./qrchannels.js";
 import { drawWpts } from "./waypoints.js";
@@ -703,6 +704,17 @@ function openRestore(ctx, data, fname) {
       note: changed.length ? `${changed.length} canal(es) distintos de los que tiene ahora la radio. Los canales que la radio tenga y la copia no, se quedan como están.` : "",
       write: () => changed.map((c) => { const m = fromSer(P.Channel.ChannelSchema, c); return () => s.device.setChannel(m); }) });
   }
+  if (Array.isArray(data.favoritos)) {
+    const seen = new Set();
+    const favs = data.favoritos.map((f) => ({ ...f, num: Number(f.num) >>> 0 })).filter((f) => f.num && f.num !== (s.myNum >>> 0) && !seen.has(f.num) && seen.add(f.num));
+    const need = favs.filter((f) => { const n = s.nodes.get(f.num); return !n?.fav || (f.publicKey && (!n.pk?.length || b64(n.pk) !== f.publicKey)); });
+    if (favs.length) items.push({ id: "favs", label: `⭐ Favoritos (${favs.length}): ${favs.map((f) => esc(f.shortName || f.id || "?")).join(", ")}`, diff: need.length > 0, def: need.length > 0,
+      note: need.length ? `${need.length} nuevos o con otra clave. Los que la radio no conoce se añaden como contacto (con su clave pública).` : "",
+      write: () => need.flatMap((f) => {
+        const n = s.nodes.get(f.num), addC = !n || (f.publicKey && (!n.pk?.length || b64(n.pk) !== f.publicKey));
+        return [...(addC ? [adminSet(ctx, "addContact", contactOf(f))] : []), adminSet(ctx, "setFavoriteNode", f.num), () => { const node = ctx.getNode?.(f.num); if (node) Object.assign(node, { fav: true, longName: node.longName || f.longName, shortName: node.shortName || f.shortName, userId: node.userId || f.id }); if (node && f.publicKey) node.pk = unb64(f.publicKey); }];
+      }) });
+  }
   document.querySelector(".bwOverlay")?.remove();
   const ov = document.createElement("div");
   ov.className = "bwOverlay";
@@ -749,7 +761,7 @@ function openRestore(ctx, data, fname) {
     const okOf = (it) => it.kind === "c" ? (st.config[it.key] ? same(st.config[it.key], it.val) : null)
       : it.kind === "m" ? (st.moduleConfig[it.key] ? same(st.moduleConfig[it.key], it.val) : null)
       : it.id === "ch" ? (it.chs.every((c) => st.channelsRaw.get(c.index)) ? it.chs.every((c) => (st.channelsRaw.get(c.index)?.settings?.name || "") === (c.settings?.name || "") && st.channelsRaw.get(c.index)?.role === c.role) : null)
-      : ["canned", "tono", "fixed"].includes(it.id) ? true
+      : ["canned", "tono", "fixed", "favs"].includes(it.id) ? true
       : (st.myUser ? st.myUser.longName === data.usuario.longName && st.myUser.shortName === data.usuario.shortName : null);
     let res = sel.map(okOf);
     for (let k = 0; k < 40 && res.includes(null); k++) { await sleep(300); res = sel.map(okOf); }
@@ -822,7 +834,7 @@ export async function exportConfig(ctx, fmt = "json") {
   } else {
     const data = { exportado: new Date().toISOString(), nodo: ctx.hexId(s.myNum), usuario: serCfg(s.myUser), firmware: s.firmware,
       config: serCfg(s.config), modulos: serCfg(s.moduleConfig), canales: serCfg([...s.channelsRaw.values()]), enlaceCanales: channelUrl(ctx),
-      mensajesPredefinidos: canned ?? null, tono: tono ?? null, posicionFija: fixed };
+      mensajesPredefinidos: canned ?? null, tono: tono ?? null, posicionFija: fixed, favoritos: favList(ctx) };
     name = backupName(ctx, "copia.json");
     download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), name);
   }

@@ -9,7 +9,7 @@ import { parseMeshUrl, openQrImport } from "./qrchannels.js";
 const hexId = (num) => "!" + (num >>> 0).toString(16).padStart(8, "0");
 const b64url = (u8) => b64(u8).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-function contactOf(f) {
+export function contactOf(f) {
   return create(P.Admin.SharedContactSchema, {
     nodeNum: f.num >>> 0,
     user: create(P.Mesh.UserSchema, { id: f.id || hexId(f.num), longName: f.longName || "", shortName: f.shortName || "", hwModel: f.hwModel || 0, role: f.role || 0, publicKey: f.publicKey ? unb64(f.publicKey) : new Uint8Array() }),
@@ -33,6 +33,12 @@ export function exportFavorites(ctx) {
   const sinClave = list.filter((f) => !f.publicKey).length;
   ctx.toast(`⭐ ${favs.length} favoritos + esta radio exportados: ${name}${sinClave ? ` (${sinClave} sin clave pública conocida)` : ""}`);
   ctx.addLog?.(`Favoritos exportados (${list.length}) a ${name}`);
+}
+
+// Favoritos de la radio conectada (sin ella misma), para meterlos en la copia de seguridad.
+export function favList(ctx) {
+  const s = ctx.state;
+  return [...s.nodes.values()].filter((n) => n.fav && n.num !== s.myNum).map((n) => ({ num: n.num >>> 0, id: n.userId || hexId(n.num), longName: n.longName || "", shortName: n.shortName || "", hwModel: n.hwModel || 0, role: n.role || 0, publicKey: n.pk?.length ? b64(n.pk) : null }));
 }
 
 // Lee un archivo de favoritos de esta app, o cualquier texto con enlaces de contacto meshtastic.org/v/#…
