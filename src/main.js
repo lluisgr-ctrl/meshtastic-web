@@ -41,6 +41,8 @@ import { snrHtml, rssiHtml } from "./sigq.js";
 import { MqttBridge, proxyAvailable } from "./mqttproxy.js";
 
 const BROADCAST = 0xffffffff;
+// Números especiales de want_config del firmware (PhoneAPI.h): solo ajustes / solo nodos.
+const CFG_ONLY = 69420, NODES_ONLY = 69421;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
 const KINDS = { ble: "Bluetooth", usb: "USB", demo: "Demo" };
 const COLORS = ["#22c55e", "#f97316", "#a855f7", "#06b6d4"];
@@ -544,12 +546,21 @@ class Panel {
     this.state = Object.assign(this.freshState(), keep, { device: d, transport, kind });
     const s = this.state, ev = d.events;
     if (kind === "wifi" && this.last?.addr) this.watchWifi(s, this.last.addr);
-    ev.onFromRadio.subscribe((fr) => { if (fr.payloadVariant?.case === "mqttClientProxyMessage") s.mqttBridge?.fromRadio(fr.payloadVariant.value); });
-    if (kind === "wifi") transport.onBack = () => {
-      if (this.state !== s) return;
-      this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
-      d.configure().catch(() => {});
-    };
+    ev.onFromRadio.subscribe((fr) => {
+      if (fr.payloadVariant?.case === "mqttClientProxyMessage") s.mqttBridge?.fromRadio(fr.payloadVariant.value);
+      if (fr.payloadVariant?.case === "configCompleteId") this.onConfigDone(s, d, kind, fr.payloadVariant.value);
+    });
+    if (kind === "wifi") {
+      // Por WiFi cada dato es una petición HTTP: con cientos de nodos la carga completa tarda minutos.
+      // Primero se piden solo los ajustes (la app queda lista enseguida) y luego los nodos aparte.
+      d.configId = CFG_ONLY;
+      transport.onBack = () => {
+        if (this.state !== s) return;
+        this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
+        d.configId = CFG_ONLY;
+        d.configure().catch(() => {});
+      };
+    }
 
     ev.onDeviceStatus.subscribe((st) => {
       if (this.state !== s) return;
@@ -742,6 +753,32 @@ class Panel {
 
     this.renderAll();
     d.configure().catch((e) => this.addLog("Error al configurar: " + (e?.message || e)));
+  }
+
+  // Fin de una carga de la radio. Un número que no es nuestro = otro programa conectado a la misma radio
+  // (por WiFi todos comparten la misma cola: se roban las respuestas y salen TIMEOUT o «sin confirmar»).
+  onConfigDone(s, d, kind, id) {
+    if (this.state !== s) return;
+    if (id === CFG_ONLY && d.configId === CFG_ONLY) {
+      d.configId = NODES_ONLY;
+      s.nodesLoading = true;
+      this.addLog("WiFi: ajustes cargados; ahora se cargan los nodos");
+      const tr = create(Protobuf.Mesh.ToRadioSchema, { payloadVariant: { case: "wantConfigId", value: NODES_ONLY } });
+      d.sendRaw(toBinary(Protobuf.Mesh.ToRadioSchema, tr)).catch(() => {});
+      return;
+    }
+    if (id === NODES_ONLY && d.configId === NODES_ONLY) {
+      s.nodesLoading = false;
+      this.addLog(`WiFi: nodos cargados (${s.nodes.size})`);
+      Rem.rememberMyRadio(this);
+      this.renderAll();
+      return;
+    }
+    if (id !== d.configId && Date.now() - (this._otherWarn || 0) > 60e3) {
+      this._otherWarn = Date.now();
+      this.addLog("Otro programa se ha conectado a esta radio a la vez");
+      this.toast(kind === "wifi" ? "⚠️ Hay otro programa conectado a esta radio por WiFi (el móvil, otra pestaña o la web de la radio). Se roban las respuestas: deja solo uno conectado." : "⚠️ Otro programa está conectado a esta radio a la vez: pueden perderse respuestas.");
+    }
   }
 
   async disconnect() {
@@ -1597,7 +1634,7 @@ class Panel {
     const s = this.state;
     this.applyClock();
     const st = this.q(".status");
-    const early = s.status !== 7 && this.ready();
+    const early = (s.status !== 7 && this.ready()) || (s.status === 7 && s.nodesLoading);
     st.textContent = early ? `✅ Lista · cargando ${s.nodes.size} nodos…`
       : app.mode === "easy" ? ({ 7: "✅ Conectada", 2: "Sin conectar" }[s.status] || (s.status ? "⏳ Conectando…" : "Sin conectar"))
       : (s.status === 5 || s.status === 6) && s.nodes.size ? `Cargando… ${s.nodes.size} nodos` : STATUS[s.status] || "—";
