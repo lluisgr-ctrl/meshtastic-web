@@ -3,7 +3,7 @@
 // encima del Bluetooth nativo (@capacitor-community/bluetooth-le), y Notification encima de
 // notificaciones locales. También arranca un servicio con aviso fijo para seguir conectada en segundo plano.
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { BleClient } from "@capacitor-community/bluetooth-le";
+import { BleClient, BluetoothLe } from "@capacitor-community/bluetooth-le";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -19,7 +19,7 @@ class Emitter {
   _emit(t, ev = {}) { for (const f of [...(this._l[t] || [])]) try { f({ type: t, target: this, ...ev }); } catch {} }
 }
 
-const devices = new Map();
+const devices = new Map(), discL = new Map();
 let inited = null;
 const init = () => (inited ||= BleClient.initialize({ androidNeverForLocation: true }));
 
@@ -42,14 +42,19 @@ class Service {
 }
 class Gatt {
   constructor(dev) { this.device = dev; this.connected = false; }
+  // Conectar y desconectar van directos al plugin, sin la cola única de BleClient: si no, un intento de
+  // reconexión a una radio apagada (20 s por intento) o una lectura colgada retrasaban el selector y las conexiones.
   async connect() {
     await init();
-    await BleClient.connect(this.device.id, () => { this.connected = false; this.device._emit("gattserverdisconnected"); KeepAlive.update?.({}).catch?.(() => {}); }, { timeout: 20000 });
+    const id = this.device.id, key = "disconnected|" + id;
+    try { await discL.get(key)?.remove(); } catch {}
+    discL.set(key, await BluetoothLe.addListener(key, () => { this.connected = false; this.device._emit("gattserverdisconnected"); KeepAlive.update?.({}).catch?.(() => {}); }));
+    await BluetoothLe.connect({ deviceId: id, timeout: 20000 });
     this.connected = true;
     try { await BleClient.requestConnectionPriority(this.device.id, 1); } catch {}
     return this;
   }
-  disconnect() { this.connected = false; BleClient.disconnect(this.device.id).catch(() => {}); }
+  disconnect() { this.connected = false; BluetoothLe.disconnect({ deviceId: this.device.id }).catch(() => {}); }
   async getPrimaryService(uuid) { return new Service(this.device, uuid); }
 }
 class Device extends Emitter {
@@ -61,8 +66,9 @@ if (isNative) {
   const bluetooth = {
     async requestDevice(opts) {
       await init();
-      const services = (opts?.filters || []).flatMap((f) => f.services || []);
-      const d = await BleClient.requestDevice({ services, optionalServices: services });
+      const services = (opts?.filters || []).flatMap((f) => f.services || []).map((u) => String(u).toLowerCase());
+      // Directo al plugin: el selector sale al momento aunque haya otra operación Bluetooth en curso.
+      const d = await BluetoothLe.requestDevice({ services, optionalServices: services });
       return devOf(d);
     },
     // Radios ya usadas (para reconectar solas al volver a abrir la app).
