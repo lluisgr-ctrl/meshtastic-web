@@ -43,6 +43,8 @@ import { snrHtml, rssiHtml } from "./sigq.js";
 import { MqttBridge, proxyAvailable } from "./mqttproxy.js";
 
 const BROADCAST = 0xffffffff;
+// En un traceroute, el firmware pone 0xffffffff donde un repetidor pasó el mensaje sin apuntarse (no puede leerlo o es antiguo).
+const UNK_HOP = "repetidor desconocido";
 // Números especiales de want_config del firmware (PhoneAPI.h): solo ajustes / solo nodos.
 const CFG_ONLY = 69420, NODES_ONLY = 69421;
 const STATUS = { 1: "Reiniciando", 2: "Desconectado", 3: "Conectando…", 4: "Reconectando…", 5: "Enlazando… (aún no lista)", 6: "Cargando datos de la radio…", 7: "Listo" };
@@ -2493,7 +2495,7 @@ class Panel {
     const onKey = (e) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
     ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
-    const nm = (x) => `<span class="nlink" data-num="${x}">${esc(this.nodeName(x))}</span>`;
+    const nm = (x) => x === BROADCAST ? `<i class="mut">${UNK_HOP}</i>` : `<span class="nlink" data-num="${x}">${esc(this.nodeName(x))}</span>`;
     const chain = (nums, snrs) => `<ol class="trChain">${nums.map((x, i) => `<li>${i ? `<span class="trSnr">${snrs?.[i - 1] != null ? snrHtml(snrs[i - 1], "SNR") : '<span class="mut">SNR ?</span>'}</span> ` : ""}${nm(x)}${x === this.state.myNum ? ' <small class="mut">(tú)</small>' : ""}</li>`).join("")}</ol>`;
     let lastKey = "";
     const draw = () => {
@@ -2504,10 +2506,10 @@ class Panel {
       lastKey = key;
       let body;
       if (!tr || tr.pending) body = `<p class="trSt">⏳ Buscando la ruta… ${Math.floor((Date.now() - t0) / 1000)} s <small class="mut">(puede tardar hasta 2 minutos)</small></p>`;
-      else if (tr.ok) body = `<p class="trSt okbox">✅ Ruta encontrada en ${fmtMs(tr.ms)} · ${hopsTxt(tr.hops)}</p>
+      else if (tr.ok) body = `<p class="trSt okbox">✅ Ruta encontrada en ${fmtMs(tr.ms)} · ${tr.backN && tr.backN.length - 2 !== tr.hops ? `ida ${hopsTxt(tr.hops)}, vuelta ${hopsTxt(tr.backN.length - 2)}` : hopsTxt(tr.hops)}</p>
         <div class="trCols"><div><h4>➡️ Ida</h4>${tr.goN ? chain(tr.goN, tr.snrTo) : `<p>${esc(tr.route)}</p>`}</div>
         <div><h4>⬅️ Vuelta</h4>${tr.backN ? chain(tr.backN, tr.snrBack) : tr.back ? `<p>${esc(tr.back)}</p>` : '<p class="mut">La radio de destino no informó de la vuelta (firmware antiguo).</p>'}</div></div>
-        <p class="mut trNote">El SNR de cada paso es cómo oyó ese nodo al anterior (más alto = mejor).</p>`;
+        <p class="mut trNote">El SNR de cada paso es cómo oyó ese nodo al anterior (más alto = mejor).${[...(tr.goN || []), ...(tr.backN || [])].includes(BROADCAST) ? " «Repetidor desconocido»: pasó el mensaje sin apuntar su nombre, normalmente porque no tiene la clave de ese canal o lleva un firmware antiguo." : ""}</p>`;
       else body = `<p class="trSt whyhelp">❌ Sin respuesta: ${esc(tr.why || "")}${tr.ms ? ` (${fmtMs(tr.ms)})` : ""}</p>`;
       box.innerHTML = `<button class="small bwClose" style="float:right" title="Cerrar">✕</button>
         <h3>🧭 Traceroute a ${esc(this.nodeName(n.num))}</h3>${body}
@@ -2542,7 +2544,8 @@ class Panel {
     if (pr.kind === "trace" && dec?.portnum === P.Portnums.PortNum.TRACEROUTE_APP) {
       const rd = fromBinary(P.Mesh.RouteDiscoverySchema, dec.payload);
       const goN = [s.myNum, ...rd.route, pr.to], backN = rd.routeBack?.length || rd.snrBack?.length ? [pr.to, ...(rd.routeBack || []), s.myNum] : null;
-      const go = goN.map((x) => this.nodeName(x)), back = backN?.map((x) => this.nodeName(x));
+      const hn = (x) => (x === BROADCAST ? UNK_HOP : this.nodeName(x));
+      const go = goN.map(hn), back = backN?.map(hn);
       const snr = (a) => [...(a || [])].map((v) => (v === -128 ? null : v / 4));
       return this.probeDone(pr, { ok: true, route: go.join(" → "), back: back?.join(" → "), hops: rd.route.length, goN, backN, snrTo: snr(rd.snrTowards), snrBack: snr(rd.snrBack) });
     }
