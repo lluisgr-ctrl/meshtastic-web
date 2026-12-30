@@ -58,7 +58,7 @@ function onAdmin(ctx, from, msg) {
   const v = msg.payloadVariant;
   switch (v.case) {
     case "getConfigResponse": if (v.value.payloadVariant.case) r.config[v.value.payloadVariant.case] = v.value.payloadVariant.value;
-      if (v.value.payloadVariant.case === "security") learnPairs(ctx, from, v.value.payloadVariant.value); break;
+      if (v.value.payloadVariant.case === "security") { learnPairs(ctx, from, v.value.payloadVariant.value); if (ctx.state.tab === "remote") renderRemoteTab(ctx); } break;
     case "getModuleConfigResponse": if (v.value.payloadVariant.case) r.module[v.value.payloadVariant.case] = v.value.payloadVariant.value; break;
     case "getOwnerResponse": r.owner = v.value; break;
     case "getChannelResponse": r.channels.set(v.value.index, v.value); break;
@@ -674,6 +674,27 @@ export function learnPairs(ctx, target, sec) {
 }
 const pairsSet = (v) => { try { localStorage.setItem(LS_PAIRS, JSON.stringify(v)); } catch {} };
 
+// Un permiso dado desde otro móvil, PC o radio no está apuntado aquí. Se le pregunta al nodo: si deja leer su Seguridad,
+// esta radio manda en él y learnPairs lo apunta.
+async function checkPerm(ctx, nums) {
+  const s = ctx.state, idx = CFG_FIELDS.findIndex((f) => f.localName === "security"), res = [];
+  const c = (s.permCheck = { num: nums.length > 1 ? 0 : nums[0], busy: true, txt: "" });
+  const show = () => { if (s.tab === "remote" && ctx.state === s) renderRemoteTab(ctx); };
+  for (const [i, num] of nums.entries()) {
+    if (ctx.state !== s || s.status !== 7) { res.push("❌ La radio se ha desconectado"); break; }
+    const name = ctx.nodeName(num);
+    c.txt = [...res, `⏳ Preguntando a ${name}${nums.length > 1 ? ` (${i + 1} de ${nums.length})` : ""}… puede tardar hasta 1 minuto`].join("\n");
+    show();
+    try {
+      await request(ctx, num, "getConfigRequest", idx, (m) => m.payloadVariant.case === "getConfigResponse" && m.payloadVariant.value.payloadVariant.case === "security");
+      const k = myPubKey(ctx), has = k?.length && pairsGet().some((p) => p.target === num && p.boss === b64(k));
+      res.push(has ? `✅ ${name}: obedece a esta radio, ya está en la lista` : `⚠️ ${name}: contesta, pero la clave de esta radio no está en su lista`);
+    } catch (e) { res.push(`❌ ${name}: ${errText(e)}`); }
+  }
+  c.busy = false; c.txt = res.join("\n");
+  show();
+}
+
 export function renderRemoteTab(ctx) {
   const el = ctx.q("#remoteTab");
   const s = ctx.state;
@@ -698,7 +719,8 @@ export function renderRemoteTab(ctx) {
   const others = Object.entries(mine).filter(([n, v]) => Number(n) !== s.myNum && v.key !== myKey);
 
   // La radio conectada manda: sus admin keys son la verdad para los permisos en los que ella obedece.
-  let pairs = pairsGet().filter((p) => p.target !== s.myNum);
+  // Solo si ya llegó su Seguridad: si no, se borraban los permisos apuntados de la radio conectada.
+  let pairs = pairsGet().filter((p) => !sec || p.target !== s.myNum);
   adminKeys.forEach((k) => pairs.push({ boss: k, bossName: nameForKey(k) || "Clave " + k.slice(0, 6) + "…", target: s.myNum, targetName: myName, t: Date.now() }));
   // Migra la lista antigua ("radios activadas") a permisos.
   const legacy = lsGet(LS_REMOTES);
@@ -706,6 +728,11 @@ export function renderRemoteTab(ctx) {
   if (Object.keys(legacy).length) lsSet(LS_REMOTES, {});
   pairs.forEach((p) => { const nm = nameForKey(p.boss); if (nm) p.bossName = nm; const n = s.nodes.get(p.target); if (n?.shortName || n?.longName) p.targetName = n.shortName || n.longName; });
   pairsSet(pairs);
+
+  // Nodos a los que esta radio quizá pueda mandar sin que la app lo sepa: primero los míos, después los favoritos.
+  const known = new Set(pairs.filter((p) => !p.boss || p.boss === myKey).map((p) => p.target));
+  const cand = [...new Set([...pairs.map((p) => p.target), ...Object.keys(mine).filter((n) => /^\d+$/.test(n)).map(Number), ...[...s.nodes.values()].filter((n) => n.fav).map((n) => n.num)])].filter((n) => n !== s.myNum && !known.has(n) && s.nodes.has(n));
+  const pc = s.permCheck;
 
   const short = (n) => ctx.esc(n.replace(/^Meshtastic\s+/i, ""));
   const bossOpts = others.map(([n, v]) => `<option value="${ctx.esc(v.key)}">${ctx.esc(v.name)}${adminKeys.includes(v.key) ? " ✓" : ""}</option>`).join("");
@@ -739,10 +766,13 @@ export function renderRemoteTab(ctx) {
       return `<div class="pair"><span class="pill pb">📡 ${ctx.esc(p.bossName)}</span>➜<span class="pill po">🎯 ${ctx.esc(p.targetName)}</span><small class="mut">${seen}</small><span style="flex:1"></span>
         ${iAmTarget ? `<small class="mut">conecta ${short(p.bossName)} para mandar</small>`
           : iAmBoss ? `<button class="small primary" data-admin="${p.target}">🛠️ Mandar órdenes</button>`
+          : myKey && p.bossName === myName ? `<small style="color:var(--warn)">⚠️ guarda una clave antigua de ${short(myName)}: conecta ${short(p.targetName)}, quita ese permiso y dáselo otra vez</small>`
           : `<small class="mut">conecta ${short(p.bossName)} para mandar</small>`}
         ${iAmTarget ? `<button class="small danger" data-unpair="${i}">Quitar permiso</button>`
           : `<button class="small" data-forget="${i}" title="Solo lo quita de esta lista. Para quitar el permiso de verdad, conecta ${ctx.esc(p.targetName)}.">✕</button>`}</div>`;
     }).join("") : `<p class="mut">Todavía no hay permisos. Conecta la radio que debe obedecer y dale permiso arriba.</p>`}
+    ${cand.length ? `<div class="btns permchk"><span>¿Falta alguna que obedece a ${short(myName)}?</span><select class="rcand">${cand.length > 1 ? `<option value="0">Todas (${cand.length})</option>` : ""}${cand.map((n) => `<option value="${n}" ${pc?.num === n ? "selected" : ""}>${ctx.esc(ctx.nodeName(n))}</option>`).join("")}</select><button class="small rcheck" ${pc?.busy ? "disabled" : ""}>🔎 Comprobar</button></div>` : ""}
+    ${pc ? `<p class="note" style="white-space:pre-line">${ctx.esc(pc.txt)}</p>` : ""}
   </div>
 
   <details class="card ra-more">
@@ -807,6 +837,8 @@ export function renderRemoteTab(ctx) {
   }));
   el.querySelectorAll("[data-forget]").forEach((b) => (b.onclick = () => { pairs.splice(Number(b.dataset.forget), 1); pairsSet(pairs); renderRemoteTab(ctx); }));
   el.querySelectorAll("[data-admin]").forEach((b) => (b.onclick = () => openRemote(ctx, Number(b.dataset.admin))));
+
+  el.querySelector(".rcheck")?.addEventListener("click", () => { const v = Number(el.querySelector(".rcand").value); checkPerm(ctx, v ? [v] : cand); });
 
   el.querySelector(".savepasted").onclick = () => {
     const k = el.querySelector(".savekey").value.trim();
