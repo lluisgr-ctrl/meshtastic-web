@@ -21,13 +21,19 @@ export const CMDS = [
   ]],
   ["Ajustes", [
     ["/bt", "🔵", "Bluetooth", "Encender o apagar el Bluetooth del nodo base", "sino"],
+    ["/wifi", "🛜", "WiFi", "Encender o apagar la WiFi del nodo base (se reinicia)", "sino"],
     ["/ahorro", "🌙", "Ahorro", "Modo ahorro de energía", "sino"],
+    ["/lna", "🎚️", "Amplificador", "Amplificador de recepción: verlo, ponerlo, quitarlo o automático. Solo Heltec V4 con BASE 1.6 o posterior",
+      [["", "👁️ Ver cómo va"], [" auto", "Automático"], [" si", "Siempre puesto"], [" no", "Quitado"]]],
+    ["/actualiza", "⬆️", "Actualizar", "Cambiar el firmware por WiFi: contesta con una dirección, válida 10 minutos. Solo Heltec V4 con BASE 1.6 o posterior",
+      [["", "👁️ Ver versión"], [" si", "⬆️ Pedir la dirección"]]],
     ["/reinicia si", "🔄", "Reiniciar", "Reinicia el nodo base", "confirm"],
     ["/ayuda", "❓", "Ayuda", "Lista de órdenes que entiende"],
   ]],
 ];
 
-export function openBaseCmds(ctx, num) {
+// `cmd` abre ya elegida esa orden; `onSend` avisa al mandarla (Remoto se cierra para ver la respuesta en el chat).
+export function openBaseCmds(ctx, num, { cmd, onSend } = {}) {
   document.querySelector(".baseCmdOv")?.remove();
   const name = ctx.nodeName(num), s = ctx.state;
   const ov = document.createElement("div");
@@ -45,16 +51,19 @@ export function openBaseCmds(ctx, num) {
   const extra = ov.querySelector(".bcExtra");
   const send = (text) => {
     if (!ctx.ready()) return ctx.toast("Conecta una radio primero");
-    close();
+    close(); onSend?.();
     if (s.current !== "dm:" + num) ctx.openConv("dm:" + num);
     ctx.sendTextTo("dm:" + num, text);
     ctx.toast(`⚡ ${text} → ${name}`);
   };
   ov.querySelectorAll(".bc").forEach((b) => b.onclick = () => {
-    const [c, ico, lbl, , kind] = CMDS[b.dataset.g][1][b.dataset.i];
+    const [c, ico, lbl, tip, kind] = CMDS[b.dataset.g][1][b.dataset.i];
     ov.querySelectorAll(".bc").forEach((x) => x.classList.toggle("on", x === b));
     if (!kind) return send(c);
-    if (kind === "sino") {
+    if (Array.isArray(kind)) { // varias opciones: [lo que se añade a la orden, texto del botón]
+      extra.innerHTML = `<p>${ico} ${esc(lbl)} de ${esc(name)}: ${kind.map(([, t], k) => `<button class="small${k ? "" : " primary"}" data-k="${k}">${esc(t)}</button>`).join(" ")}</p><p class="mut">${esc(tip)}.</p>`;
+      extra.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => send(c + kind[x.dataset.k][0])));
+    } else if (kind === "sino") {
       extra.innerHTML = `<p>${ico} ${esc(lbl)} de ${esc(name)}: <button class="small primary bSi">Encender (si)</button> <button class="small bNo">Apagar (no)</button></p>`;
       extra.querySelector(".bSi").onclick = () => send(c + " si");
       extra.querySelector(".bNo").onclick = () => send(c + " no");
@@ -73,4 +82,5 @@ export function openBaseCmds(ctx, num) {
       inp.focus();
     }
   });
+  if (cmd) [...ov.querySelectorAll(".bc")].find((b) => CMDS[b.dataset.g][1][b.dataset.i][0] === cmd)?.click();
 }

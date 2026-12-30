@@ -8,6 +8,7 @@ import { Protobuf } from "@meshtastic/core";
 import { renderForm, readForm, b64 } from "./protoform.js";
 import { helpButton } from "./help.js";
 import { renderButtonWizard } from "./buttonwiz.js";
+import { openBaseCmds } from "./basecmds.js";
 
 const P = Protobuf;
 const ADMIN = P.Portnums.PortNum.ADMIN_APP;
@@ -264,6 +265,9 @@ function render(ctx, keepForm = false) {
         <button data-cmd="forgetme" title="La radio que obedece borra de su lista a la radio que manda (útil si guarda una clave antigua y los privados fallan)">🧽<span>Olvidar a ${ctx.esc(ctx.nodeName(ctx.state.myNum))}</span></button>
         <button data-cmd="forget" title="La radio que obedece borra un nodo concreto de su lista">🗑️<span>Olvidar un nodo…</span></button>
         <button data-cmd="nodedb">🧹<span>Borrar lista de nodos</span></button>
+        <button data-base="/lna" title="Amplificador de recepción (Heltec V4 con BASE 1.6 o posterior). La respuesta llega al chat">🎚️<span>Amplificador</span></button>
+        <button data-base="/actualiza" title="Cambiar el firmware por WiFi (Heltec V4 con BASE 1.6 o posterior). La respuesta llega al chat">⬆️<span>Actualizar por WiFi</span></button>
+        <button data-base="" title="Todas las órdenes para bases MeshTerminal. La respuesta llega al chat">⚡<span>Órdenes de la base</span></button>
         <button data-cmd="shutdown" class="qdanger">⏻<span>Apagar</span></button>
       </div>
       <div class="qset">${QSET.map((q, i) => `<div class="qrow"><span>${q.label}</span><select data-qsel="${i}"><option value="">— sin leer —</option>${q.opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><button class="small" data-qread="${i}" title="Leer el valor actual del nodo">📥 Leer</button> <button class="small primary" data-qset="${i}">Aplicar</button><small class="mut"></small></div>`).join("")}
@@ -298,6 +302,7 @@ function render(ctx, keepForm = false) {
   el.querySelector(".rpin").oninput = (e) => (ctx.remotePin = Number(e.target.value));
   el.querySelector(".rsel").onchange = (e) => { ctx.remoteSel = e.target.value; el.querySelector(".rform").dataset.dirty = ""; renderEditor(ctx, el, r); };
   el.querySelector(".rread").onclick = () => readSel(ctx, num);
+  el.querySelectorAll("[data-base]").forEach((b) => (b.onclick = () => openBaseCmds(ctx, num, { cmd: b.dataset.base, onSend: () => close(ctx) })));
   el.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => command(ctx, num, b.dataset.cmd)));
   el.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => quick(ctx, num, b.dataset.q)));
   // ℹ️ en cada ajuste rápido, con la misma explicación que en Configuración.
