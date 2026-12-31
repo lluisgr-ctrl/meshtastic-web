@@ -560,6 +560,9 @@ class Panel {
       d.configId = CFG_ONLY;
       transport.onBack = () => {
         if (this.state !== s) return;
+        // Corte a mitad de la lista de nodos: la radio sigue por donde iba. Empezar de cero en cada corte no acababa nunca
+        // con WiFi floja; si de verdad se reinició, se queda callada y askNodes() lo vuelve a pedir.
+        if (s.nodesLoading) { this.addLog("WiFi: corte mientras llegaban los nodos; se sigue"); return; }
         this.addLog("WiFi: la radio vuelve a contestar; le pido otra vez su configuración (por si se ha reiniciado)");
         d.configId = CFG_ONLY;
         d.configure().catch(() => {});
@@ -590,9 +593,13 @@ class Panel {
           if (kind === "ble") s.transport?.readFromRadio?.();
           // Silencio = la radio lleva un rato sin mandar datos de configuración (canales, nodos, ajustes).
           const quiet = Date.now() - Math.max(s.cfgT || 0, s.askT || t0);
+          // WiFi: si se cortó la carga de ajustes, se pide otra vez antes de darla por buena a medias.
+          if (kind === "wifi" && s.myNum && quiet > 8000 && asks < 3) { asks++; s.askT = Date.now(); this.addLog(`WiFi: la carga de ajustes se ha cortado; se vuelve a pedir (${asks}/3)`); d.configure().catch(() => {}); return; }
           if (s.myNum && quiet > 8000 && (s.nodes.size > 0 || s.meshT > t0)) {
             this.addLog("La radio no confirmó el fin de carga, pero ya ha mandado sus datos: se da por lista");
-            d.updateDeviceStatus(7); return;
+            d.updateDeviceStatus(7);
+            if (kind === "wifi" && d.configId === CFG_ONLY) this.askNodes(s, d);
+            return;
           }
           // Solo se vuelve a pedir si la radio está callada (si sigue mandando, se espera: con muchos nodos tarda).
           if (!s.myNum && quiet > 20000 && asks < 3) { asks++; s.askT = Date.now(); this.addLog(`La radio no responde a la carga; se vuelve a pedir (${asks}/3)`); d.configure().catch(() => {}); }
@@ -759,16 +766,38 @@ class Panel {
     d.configure().catch((e) => this.addLog("Error al configurar: " + (e?.message || e)));
   }
 
+  // WiFi: pide la lista de nodos y vigila que llegue entera. Si la petición o el final de la lista se pierden (WiFi
+  // floja, radio ocupada con el MQTT), antes se quedaba en «cargando N nodos» para siempre: se vuelve a pedir.
+  askNodes(s, d) {
+    const ask = () => {
+      s.askT = Date.now();
+      const tr = create(Protobuf.Mesh.ToRadioSchema, { payloadVariant: { case: "wantConfigId", value: NODES_ONLY } });
+      d.sendRaw(toBinary(Protobuf.Mesh.ToRadioSchema, tr)).catch(() => {});
+    };
+    d.configId = NODES_ONLY;
+    s.nodesLoading = true;
+    let tries = 1;
+    ask();
+    clearInterval(s.nodesWatch);
+    s.nodesWatch = setInterval(() => {
+      if (this.state !== s || !s.nodesLoading || d.configId !== NODES_ONLY) { clearInterval(s.nodesWatch); return; }
+      if (Date.now() - Math.max(s.cfgT || 0, s.askT) < 10000) return;
+      if (tries < 5) { tries++; this.addLog(`WiFi: la lista de nodos se ha cortado en ${s.nodes.size}; se vuelve a pedir (${tries}/5)`); ask(); return; }
+      clearInterval(s.nodesWatch);
+      s.nodesLoading = false;
+      this.addLog(`WiFi: la radio no termina de mandar la lista de nodos (${s.nodes.size}); el resto saldrá según se oigan`);
+      this.renderAll();
+    }, 1500);
+  }
+
   // Fin de una carga de la radio. Un número que no es nuestro = otro programa conectado a la misma radio
   // (por WiFi todos comparten la misma cola: se roban las respuestas y salen TIMEOUT o «sin confirmar»).
   onConfigDone(s, d, kind, id) {
     if (this.state !== s) return;
     if (id === CFG_ONLY && d.configId === CFG_ONLY) {
       d.configId = NODES_ONLY;
-      s.nodesLoading = true;
       this.addLog("WiFi: ajustes cargados; ahora se cargan los nodos");
-      const tr = create(Protobuf.Mesh.ToRadioSchema, { payloadVariant: { case: "wantConfigId", value: NODES_ONLY } });
-      d.sendRaw(toBinary(Protobuf.Mesh.ToRadioSchema, tr)).catch(() => {});
+      this.askNodes(s, d);
       return;
     }
     if (id === NODES_ONLY && d.configId === NODES_ONLY) {

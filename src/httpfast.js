@@ -40,14 +40,28 @@ export function speedUpHttp(T, { pollMs = POLL_MS } = {}) {
     for (;;) {
       const ctl = new AbortController();
       this.inflightReadController = ctl;
-      const to = setTimeout(() => ctl.abort(), READ_MS);
+      // El límite es de silencio, no del total: con WiFi floja la lista de nodos puede tardar más de 25 s.
+      let to; const alive = () => { clearTimeout(to); to = setTimeout(() => ctl.abort(), READ_MS); };
+      let pend = new Uint8Array(0), any = false;
+      // La radio borra de su cola lo que manda: si la conexión se corta a medias, lo ya recibido no se puede volver a pedir.
+      const feed = (chunk) => {
+        if (!chunk?.length) return;
+        any = true;
+        const buf = new Uint8Array(pend.length + chunk.length); buf.set(pend); buf.set(chunk, pend.length);
+        let used = 0;
+        for (const data of splitFromRadio(buf)) { used += data.length; this.fromDeviceController?.enqueue({ type: "packet", data }); }
+        pend = buf.slice(used);
+      };
+      alive();
       try {
         const r = await fetch(`${this.url}/api/v1/fromradio?all=true`, { headers: { Accept: "application/x-protobuf" }, signal: ctl.signal });
         if (!r.ok) throw new Error(`fromradio ${r.status} ${r.statusText}`);
-        const buf = new Uint8Array(await r.arrayBuffer());
+        if (r.body?.getReader) {
+          const rd = r.body.getReader();
+          for (;;) { const { done, value } = await rd.read(); if (done) break; alive(); feed(value); }
+        } else feed(new Uint8Array(await r.arrayBuffer()));
         this.emitStatus(5); // conectada
-        if (!buf.length) return;
-        for (const data of splitFromRadio(buf)) this.fromDeviceController?.enqueue({ type: "packet", data });
+        if (!any) return;
       } finally {
         clearTimeout(to);
         this.inflightReadController = undefined;
