@@ -3515,6 +3515,10 @@ function fitHeight() {
   window.scrollTo(0, 0);
 }
 fitHeight();
+// body.kb = hay una caja de texto activa (teclado del móvil): el CSS esconde entonces las cabeceras si queda poca altura.
+const isTyping = (el) => !!el?.matches?.("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=file]):not([type=color]), [contenteditable=true]");
+document.addEventListener("focusin", (e) => document.body.classList.toggle("kb", isTyping(e.target)));
+document.addEventListener("focusout", () => setTimeout(() => document.body.classList.toggle("kb", isTyping(document.activeElement)), 0));
 window.visualViewport?.addEventListener("resize", fitHeight);
 window.addEventListener("resize", fitHeight);
 window.addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
