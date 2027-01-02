@@ -527,17 +527,15 @@ class Panel {
         if (!isNative && location.protocol === "https:" && !/^(\d+\.){3}\d+(:\d+)?$/.test(addr)) return this.toast("Desde el navegador escribe la IP en números (192.168.1.50), no un nombre.");
         localStorage.setItem("mesh.wifiIp", addr);
         this.toast("Conectando por WiFi con " + addr + "…");
-        transport = await Promise.race([TransportHTTP.create(addr, false), new Promise((_, rej) => setTimeout(() => rej(new Error("la radio no contesta en " + addr + (isNative ? " (¿WiFi encendida y en la misma red?)" : " (¿WiFi encendida y en la misma red? Si el navegador pregunta por tu red local, pulsa Permitir)"))), 8000))]);
-        tameHttp(transport);
+        transport = await openWifi(addr, (m) => { this.toast(m); this.addLog(m); });
         this.last = { kind, addr };
       }
       else { transport = new DemoTransport(); this.last = { kind, n: transport.n }; }
       this.attach(transport, kind);
     } catch (e) {
       if (e?.name === "NotFoundError") return; // el usuario cerró el selector
-      const hint = /GATT|connect|Connection|NetworkError/i.test(`${e?.name} ${e?.message}`) ? " · ¿Está conectada al móvil u otro equipo? Solo admite uno a la vez." : "";
-      const wifiHint = kind === "wifi" && !isNative ? " · En el PC hace falta Chrome o Edge recientes y aceptar el permiso de «red local» (candado junto a la dirección › Configuración del sitio)." : "";
-      this.toast("No se pudo conectar: " + (e?.message || e) + hint + wifiHint);
+      const hint = kind !== "wifi" && /GATT|connect|Connection|NetworkError/i.test(`${e?.name} ${e?.message}`) ? " · ¿Está conectada al móvil u otro equipo? Solo admite uno a la vez." : "";
+      this.toast("No se pudo conectar: " + (e?.message || e) + hint);
       this.addLog("Error de conexión: " + (e?.message || e));
     }
   }
@@ -848,7 +846,7 @@ class Panel {
       let t;
       if (L.kind === "ble") { this.bleDev = L.dev; this.retries = 0; t = await TransportWebBluetooth.createFromDevice(L.dev); fixBle(t, (m) => this.addLog(m)); }
       else if (L.kind === "usb") { try { await L.port.close(); } catch {} t = await TransportWebSerial.createFromPort(L.port, Number(this.q(".baud").value) || 115200); if (isNative) this.usbPort = L.port; }
-      else if (L.kind === "wifi") t = tameHttp(await TransportHTTP.create(L.addr, false));
+      else if (L.kind === "wifi") t = await openWifi(L.addr, (m) => { this.toast(m); this.addLog(m); });
       else t = new DemoTransport(L.n);
       this.attach(t, L.kind);
       this.toast("Reconectando con la misma radio…");
@@ -2861,7 +2859,7 @@ class Panel {
     const el = this.q(".toast");
     el.textContent = t; el.hidden = false;
     clearTimeout(this._toastT);
-    this._toastT = setTimeout(() => (el.hidden = true), 3500);
+    this._toastT = setTimeout(() => (el.hidden = true), Math.max(3500, String(t).length * 65)); // los avisos largos, más rato
   }
 }
 
@@ -3321,6 +3319,36 @@ function rememberName(num, u) {
   NAMES[num] = [u.longName || "", u.shortName || ""];
   clearTimeout(namesTimer);
   namesTimer = setTimeout(() => { try { localStorage.setItem("mesh.names", JSON.stringify(NAMES)); } catch {} }, 2000);
+}
+
+// Permiso de red local de Chrome/Edge: "granted" | "prompt" | "denied", o null si el navegador no lo dice.
+async function lanPermission() {
+  if (isNative || location.protocol !== "https:") return null;
+  try { return (await navigator.permissions.query({ name: "local-network" })).state; } catch { return null; }
+}
+// Conexión por WiFi. Una base con WiFi floja puede tardar más de 8 s en contestar o perder el primer intento: se prueba
+// 3 veces. Si el navegador está preguntando por el permiso, se espera a que el usuario conteste (la petición queda parada).
+async function openWifi(addr, say) {
+  const url = "http://" + addr, asked = (await lanPermission()) === "prompt";
+  if (asked) say("El navegador va a preguntar por tu red local: pulsa Permitir");
+  let slow = false;
+  for (let i = 1; i <= 3; i++) {
+    if (i > 1) { say(`La radio no contesta; intento ${i} de 3…`); await new Promise((r) => setTimeout(r, 1500)); }
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), asked && i === 1 ? 60000 : 12000);
+    try {
+      await fetch(url + "/api/v1/toradio", { method: "OPTIONS", cache: "no-store", signal: ctl.signal });
+      return tameHttp(new TransportHTTP(url));
+    } catch (e) { slow = e?.name === "AbortError"; }
+    finally { clearTimeout(to); }
+    const now = await lanPermission();
+    if (now === "prompt") break; // no ha contestado a la pregunta
+    if (now === "denied") throw new Error("el navegador tiene bloqueada la «Red local» para esta página. Pulsa el icono junto a la dirección › Configuración del sitio › Red local › Permitir, y recarga.");
+  }
+  const perm = await lanPermission();
+  if (perm === "prompt") throw new Error("falta pulsar Permitir cuando el navegador pregunta por tu red local. Vuelve a pulsar WiFi.");
+  throw new Error((slow ? `la radio no contesta en ${addr} (3 intentos).` : `no se llega a ${addr} (3 intentos).`)
+    + ` Abre ${url}/json/report en otra pestaña: si tampoco carga, es la radio o la red (reiníciala, o acerca la WiFi), no la app.`
+    + (isNative || perm === "granted" ? "" : " Si ahí sí carga, usa Chrome o Edge recientes y permite la «Red local» en Configuración del sitio."));
 }
 
 // Android solo admite UNA operación Bluetooth (GATT) a la vez: si se lee y se escribe a la vez falla
