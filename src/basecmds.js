@@ -20,9 +20,9 @@ export const CMDS = [
     ["/traza", "🧭", "Traza…", "Hace un traceroute desde el nodo base hasta otro nodo", "nodo"],
   ]],
   ["Ajustes", [
-    ["/bt", "🔵", "Bluetooth", "Encender o apagar el Bluetooth del nodo base", "sino"],
-    ["/wifi", "🛜", "WiFi", "Encender o apagar la WiFi del nodo base (se reinicia)", "sino"],
-    ["/ahorro", "🌙", "Ahorro", "Modo ahorro de energía", "sino"],
+    ["/bt", "🔵", "Bluetooth", "Ver si está encendido, encenderlo o apagarlo (al cambiarlo se reinicia)", "sino"],
+    ["/wifi", "🛜", "WiFi", "Ver si está encendida, encenderla o apagarla (al cambiarla se reinicia)", "sino"],
+    ["/ahorro", "🌙", "Ahorro", "Ver si está puesto, encender o apagar el ahorro de energía", "sino"],
     ["/lna", "🎚️", "Amplificador", "Amplificador de recepción: verlo, ponerlo, quitarlo o automático. Solo Heltec V4 con BASE 1.6 o posterior",
       [["", "👁️ Ver cómo va"], [" auto", "Automático"], [" si", "Siempre puesto"], [" no", "Quitado"]]],
     ["/actualiza", "⬆️", "Actualizar", "Cambiar el firmware por WiFi: contesta con una dirección, válida 10 minutos. Solo Heltec V4 con BASE 1.6 o posterior",
@@ -64,7 +64,8 @@ export function openBaseCmds(ctx, num, { cmd, onSend } = {}) {
       extra.innerHTML = `<p>${ico} ${esc(lbl)} de ${esc(name)}: ${kind.map(([, t], k) => `<button class="small${k ? "" : " primary"}" data-k="${k}">${esc(t)}</button>`).join(" ")}</p><p class="mut">${esc(tip)}.</p>`;
       extra.querySelectorAll("[data-k]").forEach((x) => (x.onclick = () => send(c + kind[x.dataset.k][0])));
     } else if (kind === "sino") {
-      extra.innerHTML = `<p>${ico} ${esc(lbl)} de ${esc(name)}: <button class="small primary bSi">Encender (si)</button> <button class="small bNo">Apagar (no)</button></p>`;
+      extra.innerHTML = `<p>${ico} ${esc(lbl)} de ${esc(name)}: <button class="small primary bVer">👁️ Ver cómo está</button> <button class="small bSi">Encender (si)</button> <button class="small bNo">Apagar (no)</button></p><p class="mut"><b>Ver cómo está</b> solo pregunta con ${esc(c)}: no cambia nada.</p>`;
+      extra.querySelector(".bVer").onclick = () => send(c);
       extra.querySelector(".bSi").onclick = () => send(c + " si");
       extra.querySelector(".bNo").onclick = () => send(c + " no");
     } else if (kind === "confirm") {
