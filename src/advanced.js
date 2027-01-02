@@ -331,11 +331,16 @@ export function renderConfig(ctx) {
   if (ctx.cfgSection === "security") body.append(securityHelper(ctx, form));
   body.append(saveBar(ctx, async () => {
     const nv = readForm(form, field.message, value);
+    // Quitar solo el proxy en una radio sin WiFi propia deja un MQTT que no puede funcionar: se apaga entero.
+    if (ctx.cfgSection === "mqtt" && ctx.netProxyOn() && !nv.proxyToClientEnabled && !ctx.netOwn()) nv.enabled = false;
     const wrapper = create(parent, { payloadVariant: { case: ctx.cfgSection, value: nv } });
-    const r = await adminBatch(ctx, [() => (isModule ? s.device.setModuleConfig(wrapper) : s.device.setConfig(wrapper))], REBOOTS.has(ctx.cfgSection) || isModule);
+    // Apagar aquí el MQTT por el móvil también quita la subida/bajada de los canales (salvo en bases con WiFi propia).
+    const off = ctx.cfgSection === "mqtt" && ctx.netProxyOn() && !(nv.enabled && nv.proxyToClientEnabled) && !ctx.netOwn() ? ctx.netMarked() : [];
+    const r = await adminBatch(ctx, [() => (isModule ? s.device.setModuleConfig(wrapper) : s.device.setConfig(wrapper)), ...ctx.netOffWrites(off)], REBOOTS.has(ctx.cfgSection) || isModule);
     (isModule ? s.moduleConfig : s.config)[ctx.cfgSection] = nv;
     if (ctx.cfgSection === "lora") s.lora = nv;
-    return r;
+    if (ctx.cfgSection === "mqtt") { ctx.netOffDone(off); ctx.syncNetProxy(); setTimeout(() => renderConfig(ctx), 0); }
+    return off.length && typeof r !== "string" ? "Guardado ✓ Quitada también la subida y bajada de los canales" : r;
   }));
 }
 
