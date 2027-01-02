@@ -10,7 +10,7 @@
   var m = document.querySelector('meta[name="viewport"]'), base = m.content;
   function fit() {
     var w = (Math.abs(window.orientation || 0) === 90) ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    if (w / 1.18 <= 600) m.content = "width=" + Math.round(w / 1.18) + ", initial-scale=1.18, maximum-scale=1.18, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content";
+    if (w >= 350 && w / 1.18 <= 600) m.content = "width=" + Math.round(w / 1.18) + ", initial-scale=1.18, maximum-scale=1.18, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content";
     else m.content = base;
   }
   fit(); addEventListener("orientationchange", function () { setTimeout(fit, 200); });
@@ -93,9 +93,10 @@
   #radioTabs button { flex:1 1 0; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:4px 8px; border:2px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #radioTabs button i { width:10px; height:10px; border-radius:50%; flex:none; }
   #radioTabs button.on { color:#fff; }
-  /* Con el teclado abierto (poca altura) se esconden las cabeceras para que se vea la caja de escribir. */
+  /* Con el teclado abierto (poca altura y escribiendo: body.kb) se esconden las cabeceras para que se vea la caja de escribir.
+     Solo por la altura no vale: un móvil pequeño se quedaba siempre sin la fila de arriba (Básico/Avanzado). */
   @media (max-height: 560px) and (max-width: 900px) {
-    header.top, .phead .selfstats, .phead .pkind, .chatTitle .kind { display:none !important; }
+    body.kb header.top, body.kb .phead .selfstats, body.kb .phead .pkind, body.kb .chatTitle .kind { display:none !important; }
     .phead { padding:3px 8px; } #radioTabs { padding:2px 6px; } #radioTabs button { padding:3px 6px; }
     .tabs button { padding-top:3px; padding-bottom:3px; }
   }
